@@ -6,3 +6,5 @@ __pycache__/
 .env.*
 !.env.example
 .DS_Store
+/clinical-trial-search-project-roadmap.md
+/development-notes/

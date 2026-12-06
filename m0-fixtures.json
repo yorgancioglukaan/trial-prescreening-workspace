@@ -1,0 +1,31 @@
+{
+  "registry_source": "ClinicalTrials.gov",
+  "registry_terms_url": "https://clinicaltrials.gov/terms-conditions",
+  "registry_references": [
+    {"id": "NCT07095023", "url": "https://clinicaltrials.gov/study/NCT07095023", "coverage": "Two structured age bounds"},
+    {"id": "NCT03788083", "url": "https://clinicaltrials.gov/study/NCT03788083", "coverage": "Two structured age bounds"},
+    {"id": "NCT05739591", "url": "https://clinicaltrials.gov/study/NCT05739591", "coverage": "Open-ended age listing"},
+    {"id": "NCT06336928", "url": "https://clinicaltrials.gov/study/NCT06336928", "coverage": "Open-ended age listing"},
+    {"id": "NCT02774473", "url": "https://clinicaltrials.gov/study/NCT02774473", "coverage": "Study status filter comparison"}
+  ],
+  "synthetic_condition_search_term": "breast cancer",
+  "synthetic_development_cases": [
+    {"id": "dev-01", "age": 21, "minimum": "21 Years", "maximum": "65 Years", "assessment": "supported", "findings": []},
+    {"id": "dev-02", "age": 65, "minimum": "21 Years", "maximum": "65 Years", "assessment": "supported", "findings": []},
+    {"id": "dev-03", "age": 20, "minimum": "21 Years", "maximum": "65 Years", "assessment": "contradicted", "findings": ["below_minimum_age"]},
+    {"id": "dev-04", "age": 66, "minimum": "21 Years", "maximum": "65 Years", "assessment": "contradicted", "findings": ["above_maximum_age"]},
+    {"id": "dev-05", "age": 66, "minimum": null, "maximum": "65 Years", "assessment": "contradicted", "findings": ["missing_lower_bound", "above_maximum_age"]},
+    {"id": "dev-06", "age": 25, "minimum": "21 Years", "maximum": null, "assessment": "unknown", "findings": ["missing_upper_bound"]},
+    {"id": "dev-07", "age": null, "minimum": "21 Years", "maximum": null, "assessment": "unknown", "findings": ["missing_profile_age", "missing_upper_bound"]},
+    {"id": "dev-08", "age": 25, "minimum": "65 Years", "maximum": "21 Years", "assessment": "unknown", "findings": ["conflicting_age_bounds"]},
+    {"id": "dev-09", "age": 25, "minimum": "216 Months", "maximum": "65 Years", "assessment": "unknown", "findings": ["unsupported_lower_bound"]},
+    {"id": "dev-10", "age": 25, "minimum": "21 Years", "maximum": "780 Months", "assessment": "unknown", "findings": ["unsupported_upper_bound"]}
+  ],
+  "synthetic_held_out_cases": [
+    {"id": "test-01", "age": 35, "minimum": "30 Years", "maximum": "70 Years", "assessment": "supported", "findings": []},
+    {"id": "test-02", "age": 24, "minimum": "25 Years", "maximum": null, "assessment": "contradicted", "findings": ["missing_upper_bound", "below_minimum_age"]},
+    {"id": "test-03", "age": null, "minimum": null, "maximum": "600 Months", "assessment": "unknown", "findings": ["missing_profile_age", "missing_lower_bound", "unsupported_upper_bound"]},
+    {"id": "test-04", "age": 80, "minimum": "70 Years", "maximum": "40 Years", "assessment": "unknown", "findings": ["conflicting_age_bounds"]},
+    {"id": "test-05", "age": 71, "minimum": "360 Months", "maximum": "70 Years", "assessment": "contradicted", "findings": ["unsupported_lower_bound", "above_maximum_age"]}
+  ]
+}

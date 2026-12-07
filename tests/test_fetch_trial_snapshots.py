@@ -1,18 +1,22 @@
 import json
+from pathlib import Path
+
+from pytest import MonkeyPatch
 
 import fetch_trial_snapshots
 
 
-def test_snapshot_keeps_only_selected_fields_and_preserves_missing_bound(tmp_path, monkeypatch):
+def test_snapshot_keeps_only_selected_fields_and_preserves_missing_bound(
+    tmp_path: Path, monkeypatch: MonkeyPatch
+) -> None:
+    source_url = "https://clinicaltrials.gov/study/NCT00000001"
     manifest = {
         "registry_terms_url": "https://clinicaltrials.gov/terms-conditions",
-        "registry_references": [
-            {"id": "NCT00000001", "url": "https://clinicaltrials.gov/study/NCT00000001"}
-        ],
+        "registry_references": [{"id": "NCT00000001", "url": source_url}],
     }
     (tmp_path / "m0-fixtures.json").write_text(json.dumps(manifest), encoding="utf-8")
 
-    def fake_fetch(url):
+    def fake_fetch(url: str) -> dict[str, object]:
         if url.endswith("/version"):
             return {"dataTimestamp": "2026-12-06T00:00:00Z"}
         assert url.endswith("/studies/NCT00000001")
@@ -27,7 +31,9 @@ def test_snapshot_keeps_only_selected_fields_and_preserves_missing_bound(tmp_pat
                     "eligibilityCriteria": "Synthetic text excluded from the snapshot",
                 },
                 "statusModule": {"overallStatus": "RECRUITING"},
-                "contactsLocationsModule": {"centralContacts": [{"name": "Fictional contact"}]},
+                "contactsLocationsModule": {
+                    "centralContacts": [{"name": "Fictional contact"}]
+                },
             }
         }
 
@@ -43,7 +49,7 @@ def test_snapshot_keeps_only_selected_fields_and_preserves_missing_bound(tmp_pat
     assert study == {
         "id": "NCT00000002",
         "requested_id": "NCT00000001",
-        "source_url": manifest["registry_references"][0]["url"],
+        "source_url": source_url,
         "api_url": "https://clinicaltrials.gov/api/v2/studies/NCT00000001",
         "retrieved_at": study["retrieved_at"],
         "overall_status": "RECRUITING",

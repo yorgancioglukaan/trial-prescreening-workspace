@@ -9,9 +9,12 @@ Install [uv](https://docs.astral.sh/uv/getting-started/installation/), then run 
 ```sh
 uv python install
 uv run --locked pytest
+uv run --locked ruff format --check .
+uv run --locked ruff check .
+uv run --locked mypy
 ```
 
-`uv` reads Python 3.12 from `.python-version`. The test command syncs the local environment using `uv.lock` and fails if the lockfile needs updating. The tests use synthetic data and make no requests to ClinicalTrials.gov. GitHub Actions runs the same test command on pushes and pull requests.
+`uv` reads Python 3.12 from `.python-version`. The check commands sync the local environment using `uv.lock` and fail if the lockfile needs updating. The tests use synthetic data and make no requests to ClinicalTrials.gov. GitHub Actions runs these checks on pushes and pull requests. To apply formatting locally, run `uv run --locked ruff format .`.
 
 ## Trial data
 

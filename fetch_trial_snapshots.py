@@ -2,21 +2,21 @@
 
 import json
 import re
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 from urllib.request import urlopen
-
 
 ROOT = Path(__file__).resolve().parent
 API = "https://clinicaltrials.gov/api/v2"
 
 
-def fetch_json(url):
+def fetch_json(url: str) -> Any:
     with urlopen(url, timeout=30) as response:
         return json.load(response)
 
 
-def main():
+def main() -> None:
     manifest = json.loads((ROOT / "m0-fixtures.json").read_text(encoding="utf-8"))
     registry_timestamp = fetch_json(f"{API}/version")["dataTimestamp"]
     studies = []
@@ -28,31 +28,39 @@ def main():
         protocol = fetch_json(url)["protocolSection"]
         identity = protocol["identificationModule"]
         canonical_id = identity["nctId"]
-        if canonical_id != study_id and study_id not in identity.get("nctIdAliases", []):
+        if canonical_id != study_id and study_id not in identity.get(
+            "nctIdAliases", []
+        ):
             raise ValueError(f"Registry returned the wrong study for {study_id}")
         eligibility = protocol.get("eligibilityModule", {})
         status = protocol.get("statusModule", {})
-        studies.append({
-            "id": canonical_id,
-            "requested_id": study_id,
-            "source_url": reference["url"],
-            "api_url": url,
-            "retrieved_at": datetime.now(timezone.utc).isoformat(),
-            "overall_status": status.get("overallStatus"),
-            "last_update_posted": status.get("lastUpdatePostDateStruct", {}).get("date"),
-            "age_bounds": {
-                field: eligibility[field]
-                for field in ("minimumAge", "maximumAge")
-                if field in eligibility
-            },
-        })
+        studies.append(
+            {
+                "id": canonical_id,
+                "requested_id": study_id,
+                "source_url": reference["url"],
+                "api_url": url,
+                "retrieved_at": datetime.now(UTC).isoformat(),
+                "overall_status": status.get("overallStatus"),
+                "last_update_posted": status.get("lastUpdatePostDateStruct", {}).get(
+                    "date"
+                ),
+                "age_bounds": {
+                    field: eligibility[field]
+                    for field in ("minimumAge", "maximumAge")
+                    if field in eligibility
+                },
+            }
+        )
 
     if fetch_json(f"{API}/version")["dataTimestamp"] != registry_timestamp:
-        raise RuntimeError("Registry refreshed during download. Run again for a consistent snapshot.")
+        raise RuntimeError(
+            "Registry refreshed during download. Run again for a consistent snapshot."
+        )
 
     directory = ROOT / ".local-trial-snapshots"
     directory.mkdir(exist_ok=True)
-    timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+    timestamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
     path = directory / f"clinicaltrials-{timestamp}.json"
     snapshot = {
         "source": "ClinicalTrials.gov",

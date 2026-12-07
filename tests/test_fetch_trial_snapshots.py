@@ -3,7 +3,7 @@ from pathlib import Path
 
 from pytest import MonkeyPatch
 
-import fetch_trial_snapshots
+from trial_prescreening import fetch_trial_snapshots
 
 
 def test_snapshot_keeps_only_selected_fields_and_preserves_missing_bound(

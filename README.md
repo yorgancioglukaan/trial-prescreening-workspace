@@ -21,7 +21,7 @@ uv run --locked mypy
 The [fixture manifest](m0-fixtures.json) contains public study references and wholly synthetic test cases. To download the selected structured fields from ClinicalTrials.gov for local review, run:
 
 ```sh
-uv run --locked python fetch_trial_snapshots.py
+uv run --locked python -m trial_prescreening.fetch_trial_snapshots
 ```
 
 Snapshots are historical and stored in the Git-ignored `.local-trial-snapshots/` directory. Keep them local and follow the [ClinicalTrials.gov terms](https://clinicaltrials.gov/terms-conditions). Keep real patient information out of the project, including fixtures, issues, and logs.

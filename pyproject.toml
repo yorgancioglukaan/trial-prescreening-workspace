@@ -16,5 +16,5 @@ testpaths = ["tests"]
 pythonpath = ["."]
 
 [tool.mypy]
-files = ["fetch_trial_snapshots.py", "tests"]
+files = ["trial_prescreening", "tests"]
 disallow_untyped_defs = true

@@ -4,14 +4,33 @@ from pathlib import Path
 from pytest import MonkeyPatch, mark
 
 from trial_prescreening import fetch_trial_snapshots
+from trial_prescreening.age_assessment import AgeAssessment, assess_age
+from trial_prescreening.findings import FindingCode
 
 
 @mark.parametrize(
-    "age_bounds",
-    [{"minimumAge": "18 Years"}, {"minimumAge": "18 Years", "maximumAge": "75 Years"}],
+    ("age_bounds", "expected_assessment"),
+    [
+        (
+            {"minimumAge": "18 Years", "maximumAge": "75 Years"},
+            AgeAssessment("supported", []),
+        ),
+        (
+            {"minimumAge": "18 Years"},
+            AgeAssessment("unknown", [FindingCode.MISSING_UPPER_BOUND]),
+        ),
+        (
+            {"minimumAge": "18 Years", "maximumAge": "900 Months"},
+            AgeAssessment("unknown", [FindingCode.UNSUPPORTED_UPPER_BOUND]),
+        ),
+    ],
+    ids=["bounded", "missing-maximum", "unsupported-maximum"],
 )
-def test_snapshot_keeps_only_selected_fields(
-    tmp_path: Path, monkeypatch: MonkeyPatch, age_bounds: dict[str, str]
+def test_snapshot_preserves_study_fields_for_age_assessment(
+    tmp_path: Path,
+    monkeypatch: MonkeyPatch,
+    age_bounds: dict[str, str],
+    expected_assessment: AgeAssessment,
 ) -> None:
     source_url = "https://clinicaltrials.gov/study/NCT00000001"
     manifest = {
@@ -63,3 +82,8 @@ def test_snapshot_keeps_only_selected_fields(
         "last_update_posted": "2026-12-01",
         "age_bounds": age_bounds,
     }
+    saved_bounds = study["age_bounds"]
+    assert (
+        assess_age(45, saved_bounds.get("minimumAge"), saved_bounds.get("maximumAge"))
+        == expected_assessment
+    )

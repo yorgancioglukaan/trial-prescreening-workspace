@@ -3,7 +3,11 @@
 from dataclasses import dataclass
 
 from trial_prescreening.age_assessment import AgeAssessment, assess_age
-from trial_prescreening.clinicaltrials import StudyRecord, search_recruiting_studies
+from trial_prescreening.clinicaltrials import (
+    DEFAULT_RESULT_LIMIT,
+    StudyRecord,
+    search_recruiting_studies,
+)
 
 
 @dataclass(frozen=True)
@@ -13,13 +17,13 @@ class PrescreenedCandidate:
 
 
 def prescreen_recruiting_studies(
-    condition: str, age: int | None
+    condition: str, age: int | None, *, limit: int = DEFAULT_RESULT_LIMIT
 ) -> list[PrescreenedCandidate]:
-    """Assess age for every candidate on the first page, in registry order."""
+    """Assess age for every retrieved candidate, in registry order."""
     return [
         PrescreenedCandidate(
             study=study,
             age_assessment=assess_age(age, study.minimum_age, study.maximum_age),
         )
-        for study in search_recruiting_studies(condition)
+        for study in search_recruiting_studies(condition, limit=limit)
     ]

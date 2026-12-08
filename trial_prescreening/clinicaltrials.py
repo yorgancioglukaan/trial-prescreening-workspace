@@ -8,6 +8,7 @@ from urllib.parse import urlencode
 from urllib.request import urlopen
 
 API = "https://clinicaltrials.gov/api/v2"
+DEFAULT_RESULT_LIMIT = 20
 _STUDY_ID = re.compile(r"NCT[0-9]{8}")
 
 
@@ -93,15 +94,41 @@ def fetch_json(url: str) -> Any:
         return json.load(response)
 
 
-def search_recruiting_studies(condition: str) -> list[StudyRecord]:
-    """Fetch the first page of studies recruiting for a condition search term."""
+def search_recruiting_studies(
+    condition: str, *, limit: int = DEFAULT_RESULT_LIMIT
+) -> list[StudyRecord]:
+    """Fetch up to limit recruiting studies in registry order."""
     condition = condition.strip()
     if not condition:
         raise ValueError("Condition search term must not be blank")
 
-    query = urlencode({"query.cond": condition, "filter.overallStatus": "RECRUITING"})
-    page = _json_object(fetch_json(f"{API}/studies?{query}"), "Search response")
-    studies = page.get("studies", [])
-    if not isinstance(studies, list):
-        raise StudyParseError("studies must be a JSON array")
-    return [parse_study_record(study) for study in studies]
+    if type(limit) is not int or limit < 1:
+        raise ValueError("Result limit must be a positive integer")
+
+    params = {
+        "query.cond": condition,
+        "filter.overallStatus": "RECRUITING",
+        "pageSize": str(min(limit, 100)),
+    }
+    records: list[StudyRecord] = []
+    seen_tokens: set[str] = set()
+    while len(records) < limit:
+        query = urlencode(params)
+        page = _json_object(fetch_json(f"{API}/studies?{query}"), "Search response")
+        studies = page.get("studies", [])
+        if not isinstance(studies, list):
+            raise StudyParseError("studies must be a JSON array")
+        records.extend(
+            parse_study_record(study) for study in studies[: limit - len(records)]
+        )
+        if len(records) == limit:
+            break
+
+        token = _optional_text(page, "nextPageToken")
+        if not token:
+            break
+        if token in seen_tokens:
+            raise StudyParseError("Registry repeated a search page token")
+        seen_tokens.add(token)
+        params["pageToken"] = token
+    return records

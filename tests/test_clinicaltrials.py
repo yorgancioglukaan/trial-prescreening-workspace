@@ -53,6 +53,7 @@ def test_condition_search_fetches_one_page(monkeypatch: pytest.MonkeyPatch) -> N
         assert parse_qs(request.query) == {
             "query.cond": ["breast cancer"],
             "filter.overallStatus": ["RECRUITING"],
+            "pageSize": ["1"],
         }
         return {
             "studies": [
@@ -69,7 +70,7 @@ def test_condition_search_fetches_one_page(monkeypatch: pytest.MonkeyPatch) -> N
 
     monkeypatch.setattr(clinicaltrials, "fetch_json", fake_fetch)
 
-    assert clinicaltrials.search_recruiting_studies(" breast cancer ") == [
+    assert clinicaltrials.search_recruiting_studies(" breast cancer ", limit=1) == [
         StudyRecord(
             canonical_id="NCT00000001",
             requested_id="NCT00000001",

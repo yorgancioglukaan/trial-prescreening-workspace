@@ -1,13 +1,17 @@
 import json
 from pathlib import Path
 
-from pytest import MonkeyPatch
+from pytest import MonkeyPatch, mark
 
 from trial_prescreening import fetch_trial_snapshots
 
 
-def test_snapshot_keeps_only_selected_fields_and_preserves_missing_bound(
-    tmp_path: Path, monkeypatch: MonkeyPatch
+@mark.parametrize(
+    "age_bounds",
+    [{"minimumAge": "18 Years"}, {"minimumAge": "18 Years", "maximumAge": "75 Years"}],
+)
+def test_snapshot_keeps_only_selected_fields(
+    tmp_path: Path, monkeypatch: MonkeyPatch, age_bounds: dict[str, str]
 ) -> None:
     source_url = "https://clinicaltrials.gov/study/NCT00000001"
     manifest = {
@@ -27,10 +31,13 @@ def test_snapshot_keeps_only_selected_fields_and_preserves_missing_bound(
                     "nctIdAliases": ["NCT00000001"],
                 },
                 "eligibilityModule": {
-                    "minimumAge": "18 Years",
+                    **age_bounds,
                     "eligibilityCriteria": "Synthetic text excluded from the snapshot",
                 },
-                "statusModule": {"overallStatus": "RECRUITING"},
+                "statusModule": {
+                    "overallStatus": "RECRUITING",
+                    "lastUpdatePostDateStruct": {"date": "2026-12-01"},
+                },
                 "contactsLocationsModule": {
                     "centralContacts": [{"name": "Fictional contact"}]
                 },
@@ -53,6 +60,6 @@ def test_snapshot_keeps_only_selected_fields_and_preserves_missing_bound(
         "api_url": "https://clinicaltrials.gov/api/v2/studies/NCT00000001",
         "retrieved_at": study["retrieved_at"],
         "overall_status": "RECRUITING",
-        "last_update_posted": None,
-        "age_bounds": {"minimumAge": "18 Years"},
+        "last_update_posted": "2026-12-01",
+        "age_bounds": age_bounds,
     }

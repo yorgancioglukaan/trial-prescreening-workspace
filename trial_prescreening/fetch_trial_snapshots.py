@@ -7,6 +7,8 @@ from pathlib import Path
 from typing import Any
 from urllib.request import urlopen
 
+from trial_prescreening.clinicaltrials import parse_study_record
+
 ROOT = Path(__file__).resolve().parents[1]
 API = "https://clinicaltrials.gov/api/v2"
 
@@ -25,30 +27,23 @@ def main() -> None:
         if not re.fullmatch(r"NCT[0-9]{8}", study_id):
             raise ValueError(f"Invalid study ID in manifest: {study_id}")
         url = f"{API}/studies/{study_id}"
-        protocol = fetch_json(url)["protocolSection"]
-        identity = protocol["identificationModule"]
-        canonical_id = identity["nctId"]
-        if canonical_id != study_id and study_id not in identity.get(
-            "nctIdAliases", []
-        ):
-            raise ValueError(f"Registry returned the wrong study for {study_id}")
-        eligibility = protocol.get("eligibilityModule", {})
-        status = protocol.get("statusModule", {})
+        record = parse_study_record(fetch_json(url), study_id)
         studies.append(
             {
-                "id": canonical_id,
-                "requested_id": study_id,
+                "id": record.canonical_id,
+                "requested_id": record.requested_id,
                 "source_url": reference["url"],
                 "api_url": url,
                 "retrieved_at": datetime.now(UTC).isoformat(),
-                "overall_status": status.get("overallStatus"),
-                "last_update_posted": status.get("lastUpdatePostDateStruct", {}).get(
-                    "date"
-                ),
+                "overall_status": record.overall_status,
+                "last_update_posted": record.last_update_posted,
                 "age_bounds": {
-                    field: eligibility[field]
-                    for field in ("minimumAge", "maximumAge")
-                    if field in eligibility
+                    field: value
+                    for field, value in (
+                        ("minimumAge", record.minimum_age),
+                        ("maximumAge", record.maximum_age),
+                    )
+                    if value is not None
                 },
             }
         )

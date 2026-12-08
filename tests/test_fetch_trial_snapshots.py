@@ -1,13 +1,36 @@
 import json
 from pathlib import Path
 
-from pytest import MonkeyPatch
+from pytest import MonkeyPatch, mark
 
 from trial_prescreening import fetch_trial_snapshots
+from trial_prescreening.age_assessment import AgeAssessment, assess_age
+from trial_prescreening.findings import FindingCode
 
 
-def test_snapshot_keeps_only_selected_fields_and_preserves_missing_bound(
-    tmp_path: Path, monkeypatch: MonkeyPatch
+@mark.parametrize(
+    ("age_bounds", "expected_assessment"),
+    [
+        (
+            {"minimumAge": "18 Years", "maximumAge": "75 Years"},
+            AgeAssessment("supported", []),
+        ),
+        (
+            {"minimumAge": "18 Years"},
+            AgeAssessment("unknown", [FindingCode.MISSING_UPPER_BOUND]),
+        ),
+        (
+            {"minimumAge": "18 Years", "maximumAge": "900 Months"},
+            AgeAssessment("unknown", [FindingCode.UNSUPPORTED_UPPER_BOUND]),
+        ),
+    ],
+    ids=["bounded", "missing-maximum", "unsupported-maximum"],
+)
+def test_snapshot_preserves_study_fields_for_age_assessment(
+    tmp_path: Path,
+    monkeypatch: MonkeyPatch,
+    age_bounds: dict[str, str],
+    expected_assessment: AgeAssessment,
 ) -> None:
     source_url = "https://clinicaltrials.gov/study/NCT00000001"
     manifest = {
@@ -27,10 +50,13 @@ def test_snapshot_keeps_only_selected_fields_and_preserves_missing_bound(
                     "nctIdAliases": ["NCT00000001"],
                 },
                 "eligibilityModule": {
-                    "minimumAge": "18 Years",
+                    **age_bounds,
                     "eligibilityCriteria": "Synthetic text excluded from the snapshot",
                 },
-                "statusModule": {"overallStatus": "RECRUITING"},
+                "statusModule": {
+                    "overallStatus": "RECRUITING",
+                    "lastUpdatePostDateStruct": {"date": "2026-12-01"},
+                },
                 "contactsLocationsModule": {
                     "centralContacts": [{"name": "Fictional contact"}]
                 },
@@ -53,6 +79,11 @@ def test_snapshot_keeps_only_selected_fields_and_preserves_missing_bound(
         "api_url": "https://clinicaltrials.gov/api/v2/studies/NCT00000001",
         "retrieved_at": study["retrieved_at"],
         "overall_status": "RECRUITING",
-        "last_update_posted": None,
-        "age_bounds": {"minimumAge": "18 Years"},
+        "last_update_posted": "2026-12-01",
+        "age_bounds": age_bounds,
     }
+    saved_bounds = study["age_bounds"]
+    assert (
+        assess_age(45, saved_bounds.get("minimumAge"), saved_bounds.get("maximumAge"))
+        == expected_assessment
+    )

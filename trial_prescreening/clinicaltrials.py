@@ -1,0 +1,81 @@
+"""Study records from ClinicalTrials.gov."""
+
+import re
+from dataclasses import dataclass
+
+_STUDY_ID = re.compile(r"NCT[0-9]{8}")
+
+
+class StudyParseError(ValueError):
+    """A registry response cannot be parsed as the requested study."""
+
+
+@dataclass(frozen=True)
+class StudyRecord:
+    """Registry identity and structured fields used by the prototype.
+
+    The requested ID may be an alias of the canonical ID. Age bounds retain
+    their original registry text. An absent bound is represented by None.
+    """
+
+    canonical_id: str
+    requested_id: str
+    source_url: str
+    overall_status: str | None = None
+    minimum_age: str | None = None
+    maximum_age: str | None = None
+    last_update_posted: str | None = None
+
+
+def _json_object(value: object, field: str) -> dict[str, object]:
+    if not isinstance(value, dict):
+        raise StudyParseError(f"{field} must be a JSON object")
+    return value
+
+
+def _optional_text(fields: dict[str, object], field: str) -> str | None:
+    value = fields.get(field)
+    if value is not None and not isinstance(value, str):
+        raise StudyParseError(f"{field} must be a string when supplied")
+    return value
+
+
+def parse_study_record(payload: object, requested_id: str) -> StudyRecord:
+    """Validate a decoded study response and preserve its structured age text."""
+    if not _STUDY_ID.fullmatch(requested_id):
+        raise StudyParseError(
+            "Requested study ID must match NCT followed by eight digits"
+        )
+
+    study = _json_object(payload, "Study response")
+    protocol = _json_object(study.get("protocolSection"), "protocolSection")
+    identity = _json_object(
+        protocol.get("identificationModule"), "identificationModule"
+    )
+    canonical_id = identity.get("nctId")
+    if not isinstance(canonical_id, str) or not _STUDY_ID.fullmatch(canonical_id):
+        raise StudyParseError("nctId must match NCT followed by eight digits")
+
+    if canonical_id != requested_id:
+        aliases = identity.get("nctIdAliases")
+        if not isinstance(aliases, list) or requested_id not in aliases:
+            raise StudyParseError(
+                f"Registry returned the wrong study for {requested_id}"
+            )
+
+    eligibility = _json_object(
+        protocol.get("eligibilityModule", {}), "eligibilityModule"
+    )
+    status = _json_object(protocol.get("statusModule", {}), "statusModule")
+    last_update = _json_object(
+        status.get("lastUpdatePostDateStruct", {}), "lastUpdatePostDateStruct"
+    )
+    return StudyRecord(
+        canonical_id=canonical_id,
+        requested_id=requested_id,
+        source_url=f"https://clinicaltrials.gov/study/{requested_id}",
+        overall_status=_optional_text(status, "overallStatus"),
+        minimum_age=_optional_text(eligibility, "minimumAge"),
+        maximum_age=_optional_text(eligibility, "maximumAge"),
+        last_update_posted=_optional_text(last_update, "date"),
+    )

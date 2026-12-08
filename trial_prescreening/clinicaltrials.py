@@ -1,8 +1,13 @@
 """Study records from ClinicalTrials.gov."""
 
+import json
 import re
 from dataclasses import dataclass
+from typing import Any
+from urllib.parse import urlencode
+from urllib.request import urlopen
 
+API = "https://clinicaltrials.gov/api/v2"
 _STUDY_ID = re.compile(r"NCT[0-9]{8}")
 
 
@@ -40,9 +45,9 @@ def _optional_text(fields: dict[str, object], field: str) -> str | None:
     return value
 
 
-def parse_study_record(payload: object, requested_id: str) -> StudyRecord:
+def parse_study_record(payload: object, requested_id: str | None = None) -> StudyRecord:
     """Validate a decoded study response and preserve its structured age text."""
-    if not _STUDY_ID.fullmatch(requested_id):
+    if requested_id is not None and not _STUDY_ID.fullmatch(requested_id):
         raise StudyParseError(
             "Requested study ID must match NCT followed by eight digits"
         )
@@ -56,7 +61,9 @@ def parse_study_record(payload: object, requested_id: str) -> StudyRecord:
     if not isinstance(canonical_id, str) or not _STUDY_ID.fullmatch(canonical_id):
         raise StudyParseError("nctId must match NCT followed by eight digits")
 
-    if canonical_id != requested_id:
+    if requested_id is None:
+        requested_id = canonical_id
+    elif canonical_id != requested_id:
         aliases = identity.get("nctIdAliases")
         if not isinstance(aliases, list) or requested_id not in aliases:
             raise StudyParseError(
@@ -79,3 +86,22 @@ def parse_study_record(payload: object, requested_id: str) -> StudyRecord:
         maximum_age=_optional_text(eligibility, "maximumAge"),
         last_update_posted=_optional_text(last_update, "date"),
     )
+
+
+def fetch_json(url: str) -> Any:
+    with urlopen(url, timeout=30) as response:
+        return json.load(response)
+
+
+def search_recruiting_studies(condition: str) -> list[StudyRecord]:
+    """Fetch the first page of studies recruiting for a condition search term."""
+    condition = condition.strip()
+    if not condition:
+        raise ValueError("Condition search term must not be blank")
+
+    query = urlencode({"query.cond": condition, "filter.overallStatus": "RECRUITING"})
+    page = _json_object(fetch_json(f"{API}/studies?{query}"), "Search response")
+    studies = page.get("studies", [])
+    if not isinstance(studies, list):
+        raise StudyParseError("studies must be a JSON array")
+    return [parse_study_record(study) for study in studies]

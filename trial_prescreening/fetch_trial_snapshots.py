@@ -4,18 +4,10 @@ import json
 import re
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
-from urllib.request import urlopen
 
-from trial_prescreening.clinicaltrials import parse_study_record
+from trial_prescreening.clinicaltrials import API, fetch_json, parse_study_record
 
 ROOT = Path(__file__).resolve().parents[1]
-API = "https://clinicaltrials.gov/api/v2"
-
-
-def fetch_json(url: str) -> Any:
-    with urlopen(url, timeout=30) as response:
-        return json.load(response)
 
 
 def main() -> None:

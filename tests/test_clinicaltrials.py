@@ -1,5 +1,8 @@
+from urllib.parse import parse_qs, urlsplit
+
 import pytest
 
+from trial_prescreening import clinicaltrials
 from trial_prescreening.clinicaltrials import (
     StudyParseError,
     StudyRecord,
@@ -34,6 +37,53 @@ def test_study_record_preserves_absent_upper_bound() -> None:
     assert record.minimum_age == "18 Years"
     assert record.maximum_age is None
     assert record.overall_status is None
+
+
+def test_condition_search_fetches_one_page(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = []
+
+    def fake_fetch(url: str) -> dict[str, object]:
+        calls.append(url)
+        request = urlsplit(url)
+        assert (request.scheme, request.netloc, request.path) == (
+            "https",
+            "clinicaltrials.gov",
+            "/api/v2/studies",
+        )
+        assert parse_qs(request.query) == {
+            "query.cond": ["breast cancer"],
+            "filter.overallStatus": ["RECRUITING"],
+        }
+        return {
+            "studies": [
+                {
+                    "protocolSection": {
+                        "identificationModule": {"nctId": "NCT00000001"},
+                        "eligibilityModule": {"minimumAge": "18 Years"},
+                        "statusModule": {"overallStatus": "RECRUITING"},
+                    }
+                }
+            ],
+            "nextPageToken": "unused-token",
+        }
+
+    monkeypatch.setattr(clinicaltrials, "fetch_json", fake_fetch)
+
+    assert clinicaltrials.search_recruiting_studies(" breast cancer ") == [
+        StudyRecord(
+            canonical_id="NCT00000001",
+            requested_id="NCT00000001",
+            source_url="https://clinicaltrials.gov/study/NCT00000001",
+            overall_status="RECRUITING",
+            minimum_age="18 Years",
+        )
+    ]
+    assert len(calls) == 1
+
+
+def test_condition_search_rejects_blank_input() -> None:
+    with pytest.raises(ValueError, match="must not be blank"):
+        clinicaltrials.search_recruiting_studies("  ")
 
 
 def test_parse_study_record_accepts_alias_and_preserves_raw_fields() -> None:

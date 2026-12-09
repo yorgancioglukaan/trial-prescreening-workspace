@@ -2,11 +2,10 @@
 
 import re
 from dataclasses import dataclass
-from typing import Literal
 
-from trial_prescreening.findings import FindingCode
+from trial_prescreening.findings import AssessmentOutcome, FindingCode
 
-AgeOutcome = Literal["supported", "contradicted", "unknown"]
+AgeOutcome = AssessmentOutcome
 
 
 @dataclass

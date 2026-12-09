@@ -1,0 +1,68 @@
+[
+  {
+    "id": "paraphrased-history",
+    "input": {
+      "criterion": "The participant must have previously received platinum-containing systemic therapy.",
+      "profile_excerpts": ["Her previous systemic treatment included a platinum-based regimen."]
+    },
+    "expected": {
+      "assessment": "supported",
+      "findings": [],
+      "explanation": "The profile explicitly describes prior systemic treatment that included platinum.",
+      "criterion_quote": "previously received platinum-containing systemic therapy",
+      "profile_quotes": ["Her previous systemic treatment included a platinum-based regimen."],
+      "information_to_check": null
+    }
+  },
+  {
+    "id": "explicit-denial",
+    "input": {
+      "criterion": "The participant must have previously received platinum-containing systemic therapy.",
+      "profile_excerpts": ["He has never received platinum-based systemic therapy."]
+    },
+    "expected": {
+      "assessment": "contradicted",
+      "findings": [],
+      "explanation": "The profile explicitly denies the required treatment history.",
+      "criterion_quote": "previously received platinum-containing systemic therapy",
+      "profile_quotes": ["He has never received platinum-based systemic therapy."],
+      "information_to_check": null
+    }
+  },
+  {
+    "id": "unspecified-regimen",
+    "input": {
+      "criterion": "The participant must have previously received platinum-containing systemic therapy.",
+      "profile_excerpts": ["She previously received chemotherapy. The regimen was not specified."]
+    },
+    "expected": {
+      "assessment": "unknown",
+      "findings": ["missing_prior_therapy_details"],
+      "explanation": "The supplied history does not identify the regimen.",
+      "criterion_quote": "previously received platinum-containing systemic therapy",
+      "profile_quotes": ["She previously received chemotherapy. The regimen was not specified."],
+      "information_to_check": "Did the prior systemic regimen include platinum?"
+    }
+  },
+  {
+    "id": "conflicting-history",
+    "input": {
+      "criterion": "The participant must have previously received platinum-containing systemic therapy.",
+      "profile_excerpts": [
+        "The treatment summary lists prior platinum-based systemic therapy.",
+        "The intake note states that the patient has never received platinum-based systemic therapy."
+      ]
+    },
+    "expected": {
+      "assessment": "unknown",
+      "findings": ["conflicting_profile_evidence"],
+      "explanation": "The supplied excerpts disagree about prior platinum-based systemic therapy.",
+      "criterion_quote": "previously received platinum-containing systemic therapy",
+      "profile_quotes": [
+        "The treatment summary lists prior platinum-based systemic therapy.",
+        "The intake note states that the patient has never received platinum-based systemic therapy."
+      ],
+      "information_to_check": "What does the treatment record show about prior platinum exposure?"
+    }
+  }
+]

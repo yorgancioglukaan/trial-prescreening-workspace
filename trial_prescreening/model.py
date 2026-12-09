@@ -1,11 +1,13 @@
 """Model boundary for the fixed assessment workflow."""
 
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Any, Protocol
 
 
 class AssessmentModel(Protocol):
-    def complete(self, prompt: str, /) -> str:
+    def complete(
+        self, prompt: str, /, *, response_schema: dict[str, Any] | None = None
+    ) -> str:
         """Return the model's raw response text for one prompt."""
         ...
 
@@ -16,5 +18,7 @@ class MockAssessmentModel:
 
     response: str
 
-    def complete(self, _prompt: str, /) -> str:
+    def complete(
+        self, _prompt: str, /, *, response_schema: dict[str, Any] | None = None
+    ) -> str:
         return self.response

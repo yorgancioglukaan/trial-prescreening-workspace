@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from http.client import HTTPConnection, HTTPException
 from typing import Any
 
+DEFAULT_OLLAMA_MODEL = "qwen3:4b"
+
 
 class OllamaError(RuntimeError):
     """Ollama could not provide a complete generation response."""
@@ -13,7 +15,7 @@ class OllamaError(RuntimeError):
 
 @dataclass(frozen=True)
 class OllamaAssessmentModel:
-    model: str = "qwen3:4b"
+    model: str = DEFAULT_OLLAMA_MODEL
     port: int = 11434
     timeout: float = 120.0
     temperature: float = 0.0

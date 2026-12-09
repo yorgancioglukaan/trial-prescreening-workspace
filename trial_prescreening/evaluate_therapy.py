@@ -2,6 +2,7 @@
 
 import json
 from argparse import ArgumentParser
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from time import perf_counter
@@ -9,7 +10,11 @@ from time import perf_counter
 from pydantic import BaseModel, TypeAdapter
 
 from trial_prescreening.model import AssessmentModel
-from trial_prescreening.ollama import OllamaAssessmentModel, OllamaError
+from trial_prescreening.ollama import (
+    DEFAULT_OLLAMA_MODEL,
+    OllamaAssessmentModel,
+    OllamaError,
+)
 from trial_prescreening.therapy_assessment import (
     AssessmentCitationError,
     AssessmentConsistencyError,
@@ -65,7 +70,7 @@ def evaluate_case(case: EvaluationCase, model: AssessmentModel) -> dict[str, obj
     return report
 
 
-def main() -> None:
+def main(argv: Sequence[str] | None = None) -> None:
     parser = ArgumentParser(description=__doc__)
     parser.add_argument(
         "--fixture",
@@ -74,9 +79,15 @@ def main() -> None:
         / "tests/fixtures/prior_therapy_cases.json",
         help="Path to a JSON file of fictional evaluation cases",
     )
-    fixture: Path = parser.parse_args().fixture
+    parser.add_argument(
+        "--model",
+        default=DEFAULT_OLLAMA_MODEL,
+        help=f"Installed Ollama model tag (default: {DEFAULT_OLLAMA_MODEL})",
+    )
+    args = parser.parse_args(argv)
+    fixture: Path = args.fixture
     cases = TypeAdapter(list[EvaluationCase]).validate_json(fixture.read_bytes())
-    model = OllamaAssessmentModel()
+    model = OllamaAssessmentModel(model=args.model)
     report = {
         "run_at": datetime.now(UTC).isoformat(),
         "model": model.model,

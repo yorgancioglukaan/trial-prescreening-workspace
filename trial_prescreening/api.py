@@ -5,15 +5,21 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import datetime
 from json import JSONDecodeError
+from logging import getLogger
 from os import getenv
 from typing import Annotated, Literal
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from sqlalchemy import create_engine
 from sqlalchemy.exc import SQLAlchemyError
+from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.middleware.base import RequestResponseEndpoint
+from starlette.responses import Response
 
 from trial_prescreening.age_assessment import AgeAssessment
 from trial_prescreening.clinicaltrials import (
@@ -27,13 +33,38 @@ from trial_prescreening.prescreening import (
 )
 from trial_prescreening.search_runs import get_search_run, save_search_run
 
+logger = getLogger("uvicorn.error.requests")
+_HTTP_ERROR_CODES = {
+    404: "not_found",
+    405: "method_not_allowed",
+    502: "registry_unavailable",
+    503: "storage_unavailable",
+}
+
+
+class ErrorResponse(BaseModel):
+    code: str
+    message: str
+    request_id: str
+
 
 @asynccontextmanager
 async def lifespan(application: FastAPI) -> AsyncIterator[None]:
     url = getenv("DATABASE_URL")
-    engine = (
-        create_engine(url, pool_pre_ping=True, hide_parameters=True) if url else None
-    )
+    try:
+        engine = (
+            create_engine(
+                url,
+                pool_pre_ping=True,
+                pool_timeout=5,
+                hide_parameters=True,
+                connect_args={"connect_timeout": 5},
+            )
+            if url
+            else None
+        )
+    except SQLAlchemyError:
+        raise RuntimeError("Invalid search storage configuration") from None
     application.state.search_engine = engine
     try:
         yield
@@ -42,7 +73,62 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
             engine.dispose()
 
 
-app = FastAPI(title="Clinical Trial Prescreening Workspace", lifespan=lifespan)
+app = FastAPI(
+    title="Clinical Trial Prescreening Workspace",
+    lifespan=lifespan,
+    responses={500: {"model": ErrorResponse}},
+)
+
+
+def _error_response(
+    request: Request, status: int, code: str, message: str
+) -> JSONResponse:
+    error = ErrorResponse(
+        code=code, message=message, request_id=request.state.request_id
+    )
+    return JSONResponse(status_code=status, content=error.model_dump())
+
+
+@app.middleware("http")
+async def track_request(
+    request: Request, call_next: RequestResponseEndpoint
+) -> Response:
+    request_id = str(uuid4())
+    request.state.request_id = request_id
+    try:
+        response = await call_next(request)
+    except Exception:  # noqa: BLE001 - keep unexpected exception details out of request logs
+        response = _error_response(
+            request, 500, "internal_error", "An unexpected error occurred"
+        )
+    response.headers["X-Request-ID"] = request_id
+    level = logger.error if response.status_code >= 500 else logger.info
+    level("request_id=%s status=%d", request_id, response.status_code)
+    return response
+
+
+@app.exception_handler(RequestValidationError)
+async def handle_validation_error(
+    request: Request, _error: RequestValidationError
+) -> JSONResponse:
+    return _error_response(
+        request, 422, "invalid_request", "Check the request against the API schema"
+    )
+
+
+@app.exception_handler(StarletteHTTPException)
+async def handle_http_error(
+    request: Request, error: StarletteHTTPException
+) -> JSONResponse:
+    response = _error_response(
+        request,
+        error.status_code,
+        _HTTP_ERROR_CODES.get(error.status_code, "http_error"),
+        str(error.detail),
+    )
+    if error.headers:
+        response.headers.update(error.headers)
+    return response
 
 
 class SearchRequest(BaseModel):
@@ -84,7 +170,10 @@ async def health() -> dict[str, Literal["ok"]]:
     return {"status": "ok"}
 
 
-@app.post("/search")
+@app.post(
+    "/search",
+    responses={status: {"model": ErrorResponse} for status in (422, 502, 503)},
+)
 def search(request: SearchRequest, http_request: Request) -> SearchResponse:
     """Find recruiting studies and assess their age bounds for a fictional profile."""
     try:
@@ -115,7 +204,10 @@ def search(request: SearchRequest, http_request: Request) -> SearchResponse:
     return SearchResponse(profile=profile, candidates=results, run_id=run_id)
 
 
-@app.get("/search/{run_id}")
+@app.get(
+    "/search/{run_id}",
+    responses={status: {"model": ErrorResponse} for status in (404, 422, 503)},
+)
 def retrieve_search(run_id: UUID, request: Request) -> SavedSearchResponse:
     """Retrieve a saved search without contacting ClinicalTrials.gov."""
     engine = request.app.state.search_engine

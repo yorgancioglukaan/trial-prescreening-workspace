@@ -21,7 +21,7 @@ uv run --locked mypy
 Start the API from the repository root:
 
 ```sh
-uv run --locked uvicorn trial_prescreening.api:app --host 127.0.0.1 --port 8000
+uv run --locked uvicorn trial_prescreening.api:app --host 127.0.0.1 --port 8000 --no-access-log
 ```
 
 1. Open [the interactive API docs](http://127.0.0.1:8000/docs).
@@ -58,7 +58,7 @@ Once `pg_isready` reports that PostgreSQL is accepting connections, run the migr
 ```sh
 export DATABASE_URL='postgresql+psycopg://prescreening:local-dev-only@127.0.0.1:5433/prescreening'
 uv run --locked alembic upgrade head
-uv run --locked uvicorn trial_prescreening.api:app --host 127.0.0.1 --port 8000
+uv run --locked uvicorn trial_prescreening.api:app --host 127.0.0.1 --port 8000 --no-access-log
 ```
 
 Submit the fictional example above and copy its `run_id`. In `/docs`, open **GET /search/{run_id}**, click **Try it out**, paste the ID, and click **Execute**. The saved result includes its creation time and original result limit. Retrieval reads PostgreSQL and makes no registry request.

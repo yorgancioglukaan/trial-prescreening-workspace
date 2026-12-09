@@ -1,7 +1,7 @@
 from datetime import UTC, datetime
 from unittest.mock import Mock
 from urllib.error import URLError
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
@@ -24,6 +24,7 @@ def test_health_reports_api_is_running() -> None:
 
     assert response.status_code == 200
     assert response.json() == {"status": "ok"}
+    UUID(response.headers["X-Request-ID"])
 
 
 def test_search_returns_profile_once_and_source_linked_assessment(
@@ -86,6 +87,11 @@ def test_search_rejects_invalid_input_before_fetching(
         response = client.post("/search", json=payload)
 
     assert response.status_code == 422
+    assert response.json() == {
+        "code": "invalid_request",
+        "message": "Check the request against the API schema",
+        "request_id": response.headers["X-Request-ID"],
+    }
     fetch.assert_not_called()
 
 
@@ -97,7 +103,11 @@ def test_search_reports_registry_failure(monkeypatch: pytest.MonkeyPatch) -> Non
         response = client.post("/search", json={"condition": "breast cancer"})
 
     assert response.status_code == 502
-    assert response.json() == {"detail": "ClinicalTrials.gov search is unavailable"}
+    assert response.json() == {
+        "code": "registry_unavailable",
+        "message": "ClinicalTrials.gov search is unavailable",
+        "request_id": response.headers["X-Request-ID"],
+    }
 
 
 def test_search_saves_and_retrieves_run(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -139,7 +149,10 @@ def test_search_saves_and_retrieves_run(monkeypatch: pytest.MonkeyPatch) -> None
         "result_limit": 1,
     }
     assert missing.status_code == 404
+    assert missing.json()["code"] == "not_found"
     assert unavailable.status_code == 503
+    assert unavailable.json()["code"] == "storage_unavailable"
+    assert unavailable.json()["request_id"] == unavailable.headers["X-Request-ID"]
     fetch.assert_called_once()
     engine.dispose.assert_called_once()
 
@@ -149,3 +162,31 @@ def test_retrieve_search_requires_storage() -> None:
         response = client.get(f"/search/{uuid4()}")
 
     assert response.status_code == 503
+
+
+def test_errors_and_logs_omit_request_and_exception_details(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    profile_text = "fictional-condition-for-log-test"
+    exception_text = "example-connection-detail"
+    monkeypatch.setattr(
+        clinicaltrials, "fetch_json", Mock(side_effect=RuntimeError(exception_text))
+    )
+    with (
+        caplog.at_level("INFO", logger="uvicorn.error.requests"),
+        TestClient(app) as client,
+    ):
+        invalid = client.post("/search", json={"condition": profile_text, "limit": 0})
+        failed = client.post("/search", json={"condition": profile_text})
+
+    assert failed.status_code == 500
+    assert failed.json() == {
+        "code": "internal_error",
+        "message": "An unexpected error occurred",
+        "request_id": failed.headers["X-Request-ID"],
+    }
+    assert invalid.headers["X-Request-ID"] != failed.headers["X-Request-ID"]
+    assert failed.headers["X-Request-ID"] in caplog.text
+    assert "status=500" in caplog.text
+    for value in (profile_text, exception_text):
+        assert value not in invalid.text + failed.text + caplog.text

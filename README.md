@@ -1,6 +1,6 @@
 # Clinical Trial Prescreening Workspace
 
-A research and learning project for exploring public clinical trial records with fictional profiles. The prototype currently includes a snapshot downloader and synthetic examples for the planned structured age assessment. Use fictional profiles only. The project is for research and education and should never be used for clinical or enrollment decisions.
+A research and learning project for exploring public clinical trial records with fictional profiles. The prototype searches for recruiting studies on ClinicalTrials.gov and assesses their structured age bounds. Use fictional profiles only. The project is for research and education and should never be used for clinical or enrollment decisions.
 
 ## Local setup
 
@@ -15,6 +15,28 @@ uv run --locked mypy
 ```
 
 `uv` reads Python 3.12 from `.python-version`. The check commands sync the local environment using `uv.lock` and fail if the lockfile needs updating. By default, the tests use synthetic data and make no requests to ClinicalTrials.gov. GitHub Actions runs these checks on pushes and pull requests. To apply formatting locally, run `uv run --locked ruff format .`.
+
+## Try a search in your browser
+
+Start the API from the repository root:
+
+```sh
+uv run --locked uvicorn trial_prescreening.api:app --host 127.0.0.1 --port 8000
+```
+
+1. Open [the interactive API docs](http://127.0.0.1:8000/docs).
+2. Expand **POST /search** and click **Try it out**.
+3. Paste the fictional example below and click **Execute**.
+
+```json
+{
+  "condition": "breast cancer",
+  "age": 45,
+  "limit": 1
+}
+```
+
+A successful response returns the fictional profile once, followed by the candidate studies, registry links, retrieval timestamps, and age assessments. The search needs internet access because results come from ClinicalTrials.gov. To check whether the local server is running, open [the health endpoint](http://127.0.0.1:8000/health). Stop the server with Ctrl+C.
 
 ### Live registry smoke test
 

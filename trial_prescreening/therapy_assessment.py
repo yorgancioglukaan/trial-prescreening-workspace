@@ -39,7 +39,11 @@ class TherapyAssessmentOutput(BaseModel):
 
 
 class AssessmentResponseError(ValueError):
-    """The model response failed schema or citation validation."""
+    """The model response failed validation."""
+
+
+class AssessmentConsistencyError(AssessmentResponseError):
+    """The structured fields in the model response disagree."""
 
 
 class AssessmentCitationError(AssessmentResponseError):
@@ -49,7 +53,7 @@ class AssessmentCitationError(AssessmentResponseError):
 def assess_prior_therapy(
     evidence: TherapyAssessmentInput, model: AssessmentModel
 ) -> TherapyAssessmentOutput:
-    """Prompt once, then validate the response and its verbatim citations."""
+    """Prompt once, then validate the response fields and verbatim citations."""
     schema = TherapyAssessmentOutput.model_json_schema()
     prompt = (
         "Assess the supplied prior platinum-containing systemic therapy criterion "
@@ -72,6 +76,23 @@ def assess_prior_therapy(
         assessment = TherapyAssessmentOutput.model_validate_json(response)
     except ValidationError:
         raise AssessmentResponseError("Invalid therapy assessment response") from None
+
+    if assessment.assessment == "unknown":
+        if (
+            not assessment.information_to_check
+            or not assessment.information_to_check.strip()
+        ):
+            raise AssessmentConsistencyError(
+                "An unknown assessment requires information to check"
+            )
+    elif FindingCode.CONFLICTING_PROFILE_EVIDENCE in assessment.findings:
+        raise AssessmentConsistencyError(
+            "Conflicting profile evidence requires an unknown assessment"
+        )
+    elif assessment.information_to_check is not None:
+        raise AssessmentConsistencyError(
+            "Only an unknown assessment can include information to check"
+        )
 
     criterion_quote = assessment.criterion_quote
     if not criterion_quote.strip() or criterion_quote not in evidence.criterion:

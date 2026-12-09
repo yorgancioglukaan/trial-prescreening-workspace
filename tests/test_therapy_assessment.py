@@ -7,6 +7,7 @@ from pydantic import BaseModel, ValidationError
 
 from trial_prescreening.model import MockAssessmentModel
 from trial_prescreening.therapy_assessment import (
+    AssessmentConsistencyError,
     AssessmentResponseError,
     TherapyAssessmentInput,
     TherapyAssessmentOutput,
@@ -79,6 +80,25 @@ def test_assess_prior_therapy_prompts_once_and_parses_response(
 def test_assess_prior_therapy_rejects_invalid_response(response: str) -> None:
     with pytest.raises(AssessmentResponseError, match="Invalid therapy assessment"):
         assess_prior_therapy(_CASES[0].input, MockAssessmentModel(response))
+
+
+@pytest.mark.parametrize(
+    ("changes", "message"),
+    [
+        ({"assessment": "supported"}, "Conflicting profile evidence"),
+        ({"assessment": "contradicted"}, "Conflicting profile evidence"),
+        ({"information_to_check": None}, "requires information to check"),
+        ({"information_to_check": "  "}, "requires information to check"),
+    ],
+)
+def test_assess_prior_therapy_rejects_inconsistent_responses(
+    changes: dict[str, object], message: str
+) -> None:
+    case = next(case for case in _CASES if case.id == "conflicting-history")
+    response = case.expected.model_copy(update=changes).model_dump_json()
+
+    with pytest.raises(AssessmentConsistencyError, match=message):
+        assess_prior_therapy(case.input, MockAssessmentModel(response))
 
 
 @pytest.mark.parametrize(

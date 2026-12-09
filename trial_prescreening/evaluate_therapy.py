@@ -11,6 +11,7 @@ from trial_prescreening.model import AssessmentModel
 from trial_prescreening.ollama import OllamaAssessmentModel, OllamaError
 from trial_prescreening.therapy_assessment import (
     AssessmentCitationError,
+    AssessmentConsistencyError,
     AssessmentResponseError,
     TherapyAssessmentInput,
     TherapyAssessmentOutput,
@@ -32,12 +33,20 @@ def evaluate_case(case: EvaluationCase, model: AssessmentModel) -> dict[str, obj
         "actual_assessment": None,
         "label_matches": None,
         "schema_valid": None,
+        "consistency_valid": None,
         "citations_valid": None,
     }
     try:
         result = assess_prior_therapy(case.input, model)
     except AssessmentCitationError as error:
-        report.update(schema_valid=True, citations_valid=False, error=str(error))
+        report.update(
+            schema_valid=True,
+            consistency_valid=True,
+            citations_valid=False,
+            error=str(error),
+        )
+    except AssessmentConsistencyError as error:
+        report.update(schema_valid=True, consistency_valid=False, error=str(error))
     except AssessmentResponseError as error:
         report.update(schema_valid=False, error=str(error))
     except OllamaError as error:
@@ -47,6 +56,7 @@ def evaluate_case(case: EvaluationCase, model: AssessmentModel) -> dict[str, obj
             actual_assessment=result.assessment,
             label_matches=result.assessment == case.expected.assessment,
             schema_valid=True,
+            consistency_valid=True,
             citations_valid=True,
             output=result.model_dump(mode="json"),
         )

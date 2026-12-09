@@ -32,6 +32,7 @@ _CASES = [
         "prior_therapy_cases.json",
         "prior_therapy_followup_cases.json",
         "prior_therapy_workflow_cases.json",
+        "prior_therapy_temporality_cases.json",
     )
     for case in json.loads((_FIXTURES / name).read_text(encoding="utf-8"))
 ]

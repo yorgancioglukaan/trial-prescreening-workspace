@@ -1,0 +1,32 @@
+[
+  {
+    "id": "awaiting-previous-records",
+    "input": {
+      "criterion": "The participant must have previously received platinum-containing systemic therapy.",
+      "profile_excerpts": ["Outside infusion records are still being requested. The available chart cannot confirm whether past systemic treatment included platinum."]
+    },
+    "expected": {
+      "assessment": "unknown",
+      "findings": ["missing_prior_therapy_details"],
+      "explanation": "The available record is uncertain about past treatment.",
+      "criterion_quote": "previously received platinum-containing systemic therapy",
+      "profile_quotes": ["The available chart cannot confirm whether past systemic treatment included platinum."],
+      "information_to_check": "Do the outside infusion records document a prior platinum-containing regimen?"
+    }
+  },
+  {
+    "id": "future-platinum-with-explicit-prior-denial",
+    "input": {
+      "criterion": "The participant must have previously received platinum-containing systemic therapy.",
+      "profile_excerpts": ["Platinum-containing systemic treatment is being considered for next month. The treatment history confirms that none of the prior systemic regimens contained platinum."]
+    },
+    "expected": {
+      "assessment": "contradicted",
+      "findings": [],
+      "explanation": "The treatment history explicitly denies prior platinum-containing systemic therapy.",
+      "criterion_quote": "previously received platinum-containing systemic therapy",
+      "profile_quotes": ["The treatment history confirms that none of the prior systemic regimens contained platinum."],
+      "information_to_check": null
+    }
+  }
+]

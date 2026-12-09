@@ -3,7 +3,9 @@
 import json
 import re
 from dataclasses import dataclass
+from time import sleep
 from typing import Any
+from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import urlopen
 
@@ -90,6 +92,24 @@ def parse_study_record(payload: object, requested_id: str | None = None) -> Stud
 
 
 def fetch_json(url: str) -> Any:
+    """Read registry JSON, retrying transient failures up to twice."""
+    for delay in (0.5, 1.0):
+        try:
+            return _fetch_json_once(url)
+        except HTTPError as error:
+            if error.code not in {500, 502, 503, 504}:
+                raise
+            error.close()
+        except URLError as error:
+            if not isinstance(error.reason, (TimeoutError, ConnectionError)):
+                raise
+        except (TimeoutError, ConnectionError):
+            pass
+        sleep(delay)
+    return _fetch_json_once(url)
+
+
+def _fetch_json_once(url: str) -> Any:
     with urlopen(url, timeout=30) as response:
         return json.load(response)
 

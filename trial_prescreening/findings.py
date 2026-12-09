@@ -1,6 +1,9 @@
 """Stable finding codes for criterion assessments."""
 
 from enum import StrEnum
+from typing import Literal
+
+AssessmentOutcome = Literal["supported", "contradicted", "unknown"]
 
 
 class FindingCode(StrEnum):
@@ -12,3 +15,5 @@ class FindingCode(StrEnum):
     CONFLICTING_AGE_BOUNDS = "conflicting_age_bounds"
     BELOW_MINIMUM_AGE = "below_minimum_age"
     ABOVE_MAXIMUM_AGE = "above_maximum_age"
+    MISSING_PRIOR_THERAPY_DETAILS = "missing_prior_therapy_details"
+    CONFLICTING_PROFILE_EVIDENCE = "conflicting_profile_evidence"

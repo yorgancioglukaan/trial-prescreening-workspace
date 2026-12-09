@@ -2,8 +2,8 @@
 
 import json
 import re
-from dataclasses import dataclass
-from datetime import UTC
+from dataclasses import dataclass, replace
+from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from time import sleep, time
 from typing import Any
@@ -36,6 +36,7 @@ class StudyRecord:
     minimum_age: str | None = None
     maximum_age: str | None = None
     last_update_posted: str | None = None
+    retrieved_at: datetime | None = None
 
 
 def _json_object(value: object, field: str) -> dict[str, object]:
@@ -159,11 +160,13 @@ def search_recruiting_studies(
     while len(records) < limit:
         query = urlencode(params)
         page = _json_object(fetch_json(f"{API}/studies?{query}"), "Search response")
+        retrieved_at = datetime.now(UTC)
         studies = page.get("studies", [])
         if not isinstance(studies, list):
             raise StudyParseError("studies must be a JSON array")
         records.extend(
-            parse_study_record(study) for study in studies[: limit - len(records)]
+            replace(parse_study_record(study), retrieved_at=retrieved_at)
+            for study in studies[: limit - len(records)]
         )
         if len(records) == limit:
             break

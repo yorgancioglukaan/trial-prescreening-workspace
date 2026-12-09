@@ -1,3 +1,4 @@
+from datetime import UTC, datetime
 from email.message import Message
 from email.utils import formatdate
 from io import BytesIO
@@ -136,6 +137,13 @@ def test_study_record_preserves_absent_upper_bound() -> None:
 
 def test_condition_search_fetches_one_page(monkeypatch: pytest.MonkeyPatch) -> None:
     calls = []
+    retrieved_at = datetime(2026, 12, 9, tzinfo=UTC)
+
+    class FixedClock:
+        @staticmethod
+        def now(tz: object) -> datetime:
+            assert tz is UTC
+            return retrieved_at
 
     def fake_fetch(url: str) -> dict[str, object]:
         calls.append(url)
@@ -164,6 +172,7 @@ def test_condition_search_fetches_one_page(monkeypatch: pytest.MonkeyPatch) -> N
         }
 
     monkeypatch.setattr(clinicaltrials, "fetch_json", fake_fetch)
+    monkeypatch.setattr(clinicaltrials, "datetime", FixedClock)
 
     assert clinicaltrials.search_recruiting_studies(" breast cancer ", limit=1) == [
         StudyRecord(
@@ -172,6 +181,7 @@ def test_condition_search_fetches_one_page(monkeypatch: pytest.MonkeyPatch) -> N
             source_url="https://clinicaltrials.gov/study/NCT00000001",
             overall_status="RECRUITING",
             minimum_age="18 Years",
+            retrieved_at=retrieved_at,
         )
     ]
     assert len(calls) == 1

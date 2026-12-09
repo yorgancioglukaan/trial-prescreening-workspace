@@ -1,0 +1,47 @@
+x-app: &app
+  image: trial-prescreening-local
+  environment:
+    # Example credentials for the local database on the Compose network.
+    DATABASE_URL: postgresql+psycopg://prescreening:local-dev-only@db:5432/prescreening
+
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: prescreening
+      POSTGRES_PASSWORD: local-dev-only
+      POSTGRES_DB: prescreening
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "prescreening", "-d", "prescreening"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+  migrate:
+    <<: *app
+    pull_policy: never
+    command: ["alembic", "upgrade", "head"]
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    <<: *app
+    build: .
+    ports:
+      - "127.0.0.1:${API_PORT:-8000}:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health', timeout=2).close()"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+volumes:
+  postgres-data:

@@ -1,6 +1,7 @@
 """Run the fictional prior-therapy cases against a local model."""
 
 import json
+from argparse import ArgumentParser
 from datetime import UTC, datetime
 from pathlib import Path
 from time import perf_counter
@@ -65,14 +66,21 @@ def evaluate_case(case: EvaluationCase, model: AssessmentModel) -> dict[str, obj
 
 
 def main() -> None:
-    fixture = (
-        Path(__file__).resolve().parents[1] / "tests/fixtures/prior_therapy_cases.json"
+    parser = ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--fixture",
+        type=Path,
+        default=Path(__file__).resolve().parents[1]
+        / "tests/fixtures/prior_therapy_cases.json",
+        help="Path to a JSON file of fictional evaluation cases",
     )
+    fixture: Path = parser.parse_args().fixture
     cases = TypeAdapter(list[EvaluationCase]).validate_json(fixture.read_bytes())
     model = OllamaAssessmentModel()
     report = {
         "run_at": datetime.now(UTC).isoformat(),
         "model": model.model,
+        "fixture": fixture.name,
         "generation": {
             "temperature": model.temperature,
             "num_predict": model.num_predict,

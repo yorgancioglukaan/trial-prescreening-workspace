@@ -6,7 +6,12 @@ from typing import Any, Protocol
 
 class AssessmentModel(Protocol):
     def complete(
-        self, prompt: str, /, *, response_schema: dict[str, Any] | None = None
+        self,
+        prompt: str,
+        /,
+        *,
+        system: str | None = None,
+        response_schema: dict[str, Any] | None = None,
     ) -> str:
         """Return the model's raw response text for one prompt."""
         ...
@@ -19,6 +24,11 @@ class MockAssessmentModel:
     response: str
 
     def complete(
-        self, _prompt: str, /, *, response_schema: dict[str, Any] | None = None
+        self,
+        _prompt: str,
+        /,
+        *,
+        system: str | None = None,
+        response_schema: dict[str, Any] | None = None,
     ) -> str:
         return self.response

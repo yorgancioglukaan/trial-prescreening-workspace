@@ -36,13 +36,17 @@ def _parse_bound(
     return None
 
 
+def validate_profile_age(age: int | None) -> None:
+    if age is not None and (type(age) is not int or age < 18):
+        raise ValueError("Profile age must be a whole number of at least 18")
+
+
 def assess_age(age: int | None, minimum: object, maximum: object) -> AgeAssessment:
     """Assess inclusive whole-year bounds and retain all applicable findings."""
+    validate_profile_age(age)
     findings: list[FindingCode] = []
     if age is None:
         findings.append(FindingCode.MISSING_PROFILE_AGE)
-    elif type(age) is not int or age < 18:
-        raise ValueError("Profile age must be a whole number of at least 18")
 
     lower = _parse_bound(
         minimum,

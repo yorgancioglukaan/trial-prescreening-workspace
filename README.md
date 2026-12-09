@@ -38,6 +38,47 @@ uv run --locked uvicorn trial_prescreening.api:app --host 127.0.0.1 --port 8000
 
 A successful response returns the fictional profile once, followed by the candidate studies, registry links, retrieval timestamps, and age assessments. The search needs internet access because results come from ClinicalTrials.gov. To check whether the local server is running, open [the health endpoint](http://127.0.0.1:8000/health). Stop the server with Ctrl+C.
 
+## Save and retrieve searches locally
+
+Search works without PostgreSQL and returns `"run_id": null` in that mode. To save searches, start a local PostgreSQL 17 instance with Docker using the example credentials below. The database port is bound to loopback.
+
+```sh
+docker run -d --name trial-prescreening-db \
+  -e POSTGRES_USER=prescreening \
+  -e POSTGRES_PASSWORD=local-dev-only \
+  -e POSTGRES_DB=prescreening \
+  -p 127.0.0.1:5433:5432 \
+  -v trial-prescreening-data:/var/lib/postgresql/data \
+  postgres:17
+docker exec trial-prescreening-db pg_isready -h 127.0.0.1 -U prescreening -d prescreening
+```
+
+Once `pg_isready` reports that PostgreSQL is accepting connections, run the migration and start the API from the same shell:
+
+```sh
+export DATABASE_URL='postgresql+psycopg://prescreening:local-dev-only@127.0.0.1:5433/prescreening'
+uv run --locked alembic upgrade head
+uv run --locked uvicorn trial_prescreening.api:app --host 127.0.0.1 --port 8000
+```
+
+Submit the fictional example above and copy its `run_id`. In `/docs`, open **GET /search/{run_id}**, click **Try it out**, paste the ID, and click **Execute**. The saved result includes its creation time and original result limit. Retrieval reads PostgreSQL and makes no registry request.
+
+### Retention and deletion
+
+Saved runs contain the fictional search input, result limit, candidate assessments, and selected public registry fields and provenance. They remain in the local Docker volume until you delete them. `docker stop trial-prescreening-db` stops the database, and `docker start trial-prescreening-db` starts it again with the same data.
+
+To permanently remove this development database and all its saved runs, stop the API and run:
+
+```sh
+docker stop trial-prescreening-db
+docker rm trial-prescreening-db
+docker volume rm trial-prescreening-data
+```
+
+### PostgreSQL integration test
+
+On a disposable database with the migrations applied, set `TEST_DATABASE_URL` to its connection URL and run `uv run --locked pytest tests/test_search_runs.py`. The test is skipped when the variable is absent.
+
 ### Live registry smoke test
 
 Run this optional check to verify search and age assessment against the live ClinicalTrials.gov API:

@@ -73,6 +73,8 @@ With [Ollama](https://ollama.com/download) running locally, download the default
 
 Run the five fictional baseline cases with `uv run --locked python -m trial_prescreening.evaluate_therapy`. Append `--model MODEL_TAG` to select another installed Ollama model or `--fixture tests/fixtures/prior_therapy_followup_cases.json` to run the two follow-up cases. The JSON report records the model tag, generation settings, per-case latency, schema, consistency, and citation checks, and label agreement for accepted responses. Review explanations and quotes for interpretation errors.
 
+Append `--workflow extract-then-decide` to evaluate evidence extraction followed by the fixed decision rules. The report records the extracted quotes and whether the presence of support and denial matches the expected case. Use `--fixture tests/fixtures/prior_therapy_workflow_cases.json` for the two additional workflow cases.
+
 ## Trial data
 
 The [fixture manifest](m0-fixtures.json) contains public study references and wholly synthetic test cases. To download the selected structured fields from ClinicalTrials.gov for local review, run:

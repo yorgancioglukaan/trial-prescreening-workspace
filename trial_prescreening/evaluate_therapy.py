@@ -6,9 +6,11 @@ from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from time import perf_counter
+from typing import Literal
 
 from pydantic import BaseModel, TypeAdapter
 
+from trial_prescreening.findings import FindingCode
 from trial_prescreening.model import AssessmentModel
 from trial_prescreening.ollama import (
     DEFAULT_OLLAMA_MODEL,
@@ -22,7 +24,11 @@ from trial_prescreening.therapy_assessment import (
     TherapyAssessmentInput,
     TherapyAssessmentOutput,
     assess_prior_therapy,
+    derive_prior_therapy_assessment,
+    extract_prior_therapy_evidence,
 )
+
+Workflow = Literal["direct", "extract-then-decide"]
 
 
 class EvaluationCase(BaseModel):
@@ -31,7 +37,9 @@ class EvaluationCase(BaseModel):
     expected: TherapyAssessmentOutput
 
 
-def evaluate_case(case: EvaluationCase, model: AssessmentModel) -> dict[str, object]:
+def evaluate_case(
+    case: EvaluationCase, model: AssessmentModel, *, workflow: Workflow = "direct"
+) -> dict[str, object]:
     started = perf_counter()
     report: dict[str, object] = {
         "id": case.id,
@@ -42,12 +50,31 @@ def evaluate_case(case: EvaluationCase, model: AssessmentModel) -> dict[str, obj
         "consistency_valid": None,
         "citations_valid": None,
     }
+    if workflow == "extract-then-decide":
+        conflict = FindingCode.CONFLICTING_PROFILE_EVIDENCE in case.expected.findings
+        expected_evidence = {
+            "support": conflict or case.expected.assessment == "supported",
+            "denial": conflict or case.expected.assessment == "contradicted",
+        }
+        report.update(expected_evidence=expected_evidence, extraction_matches=None)
     try:
-        result = assess_prior_therapy(case.input, model)
+        if workflow == "extract-then-decide":
+            extraction = extract_prior_therapy_evidence(case.input, model)
+            actual_evidence = {
+                "support": extraction.support_quote is not None,
+                "denial": extraction.denial_quote is not None,
+            }
+            report.update(
+                extraction=extraction.model_dump(mode="json"),
+                extraction_matches=actual_evidence == report["expected_evidence"],
+            )
+            result = derive_prior_therapy_assessment(case.input, extraction)
+        else:
+            result = assess_prior_therapy(case.input, model)
     except AssessmentCitationError as error:
         report.update(
             schema_valid=True,
-            consistency_valid=True,
+            consistency_valid=True if workflow == "direct" else None,
             citations_valid=False,
             error=str(error),
         )
@@ -61,8 +88,9 @@ def evaluate_case(case: EvaluationCase, model: AssessmentModel) -> dict[str, obj
         report.update(
             actual_assessment=result.assessment,
             label_matches=result.assessment == case.expected.assessment,
+            findings_match=set(result.findings) == set(case.expected.findings),
             schema_valid=True,
-            consistency_valid=True,
+            consistency_valid=True if workflow == "direct" else None,
             citations_valid=True,
             output=result.model_dump(mode="json"),
         )
@@ -84,6 +112,9 @@ def main(argv: Sequence[str] | None = None) -> None:
         default=DEFAULT_OLLAMA_MODEL,
         help=f"Installed Ollama model tag (default: {DEFAULT_OLLAMA_MODEL})",
     )
+    parser.add_argument(
+        "--workflow", choices=("direct", "extract-then-decide"), default="direct"
+    )
     args = parser.parse_args(argv)
     fixture: Path = args.fixture
     cases = TypeAdapter(list[EvaluationCase]).validate_json(fixture.read_bytes())
@@ -91,6 +122,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     report = {
         "run_at": datetime.now(UTC).isoformat(),
         "model": model.model,
+        "workflow": args.workflow,
         "fixture": fixture.name,
         "generation": {
             "temperature": model.temperature,
@@ -98,7 +130,7 @@ def main(argv: Sequence[str] | None = None) -> None:
             "think": False,
             "format": "json_schema",
         },
-        "cases": [evaluate_case(case, model) for case in cases],
+        "cases": [evaluate_case(case, model, workflow=args.workflow) for case in cases],
     }
     print(json.dumps(report, indent=2))
 

@@ -67,3 +67,21 @@ def test_evaluation_reports_validation_stages_and_label_agreement(
         report["consistency_valid"],
         report["citations_valid"],
     ) == expected_metrics
+
+
+def test_extraction_evaluation_reports_evidence_before_derived_label() -> None:
+    fixture = Path(__file__).parent / "fixtures" / "prior_therapy_cases.json"
+    case = EvaluationCase.model_validate(json.loads(fixture.read_bytes())[0])
+    quote = case.input.profile_excerpts[0]
+    model = MockAssessmentModel(
+        json.dumps({"support_quote": quote, "denial_quote": None})
+    )
+
+    report = evaluate_case(case, model, workflow="extract-then-decide")
+
+    assert report["expected_evidence"] == {"support": True, "denial": False}
+    assert report["extraction"] == {"support_quote": quote, "denial_quote": None}
+    assert report["extraction_matches"] is True
+    assert report["label_matches"] is True
+    assert report["findings_match"] is True
+    assert report["consistency_valid"] is None

@@ -28,7 +28,11 @@ class TherapyCase(BaseModel):
 _FIXTURES = Path(__file__).parent / "fixtures"
 _CASES = [
     TherapyCase.model_validate(case)
-    for name in ("prior_therapy_cases.json", "prior_therapy_followup_cases.json")
+    for name in (
+        "prior_therapy_cases.json",
+        "prior_therapy_followup_cases.json",
+        "prior_therapy_workflow_cases.json",
+    )
     for case in json.loads((_FIXTURES / name).read_text(encoding="utf-8"))
 ]
 

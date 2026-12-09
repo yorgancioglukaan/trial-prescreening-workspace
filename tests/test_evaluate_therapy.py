@@ -1,10 +1,40 @@
 import json
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
+from trial_prescreening import evaluate_therapy
 from trial_prescreening.evaluate_therapy import EvaluationCase, evaluate_case
 from trial_prescreening.model import MockAssessmentModel
+from trial_prescreening.ollama import OllamaAssessmentModel
+
+
+@pytest.mark.parametrize(
+    ("args", "expected_model"),
+    [([], "qwen3:4b"), (["--model", "alternate:4b"], "alternate:4b")],
+)
+def test_evaluation_selects_and_reports_ollama_model(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    args: list[str],
+    expected_model: str,
+) -> None:
+    adapter = Mock(wraps=OllamaAssessmentModel)
+    monkeypatch.setattr(evaluate_therapy, "OllamaAssessmentModel", adapter)
+    monkeypatch.setattr(OllamaAssessmentModel, "complete", Mock(return_value="{}"))
+
+    evaluate_therapy.main(args)
+
+    adapter.assert_called_once_with(model=expected_model)
+    report = json.loads(capsys.readouterr().out)
+    assert report["model"] == expected_model
+    assert report["generation"] == {
+        "temperature": 0.0,
+        "num_predict": 512,
+        "think": False,
+        "format": "json_schema",
+    }
 
 
 @pytest.mark.parametrize(

@@ -9,6 +9,10 @@ from trial_prescreening.findings import AssessmentOutcome, FindingCode
 from trial_prescreening.model import AssessmentModel
 
 EvidenceText = Annotated[str, StringConstraints(min_length=1)]
+TherapyFinding = Literal[
+    FindingCode.MISSING_PRIOR_THERAPY_DETAILS,
+    FindingCode.CONFLICTING_PROFILE_EVIDENCE,
+]
 
 
 class TherapyAssessmentInput(BaseModel):
@@ -26,12 +30,7 @@ class TherapyAssessmentOutput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     assessment: AssessmentOutcome
-    findings: list[
-        Literal[
-            FindingCode.MISSING_PRIOR_THERAPY_DETAILS,
-            FindingCode.CONFLICTING_PROFILE_EVIDENCE,
-        ]
-    ]
+    findings: list[TherapyFinding]
     explanation: EvidenceText
     criterion_quote: EvidenceText
     profile_quotes: list[EvidenceText]
@@ -99,6 +98,50 @@ def extract_prior_therapy_evidence(
                 "Profile quote does not match a supplied excerpt"
             )
     return extraction
+
+
+def derive_prior_therapy_assessment(
+    evidence: TherapyAssessmentInput, extraction: TherapyEvidenceExtraction
+) -> TherapyAssessmentOutput:
+    """Apply the fixed rubric to the model's extracted evidence."""
+    support = extraction.support_quote
+    denial = extraction.denial_quote
+    quotes = [quote for quote in (support, denial) if quote is not None]
+    if any(not _is_profile_quote(quote, evidence) for quote in quotes):
+        raise AssessmentCitationError("Profile quote does not match a supplied excerpt")
+
+    assessment: AssessmentOutcome
+    findings: list[TherapyFinding] = []
+    information_to_check = None
+    if support is not None and denial is not None:
+        assessment = "unknown"
+        findings.append(FindingCode.CONFLICTING_PROFILE_EVIDENCE)
+        explanation = "The extracted profile evidence both supports and denies the required history."
+        information_to_check = (
+            "Which prior treatments are confirmed by the treatment record?"
+        )
+    elif support is not None:
+        assessment = "supported"
+        explanation = "The extractor identified explicit support for the required treatment history."
+    elif denial is not None:
+        assessment = "contradicted"
+        explanation = "The extractor identified an explicit denial of the required treatment history."
+    else:
+        assessment = "unknown"
+        findings.append(FindingCode.MISSING_PRIOR_THERAPY_DETAILS)
+        explanation = (
+            "The extractor found no explicit support or denial of the required history."
+        )
+        information_to_check = "Did prior systemic therapy include platinum?"
+
+    return TherapyAssessmentOutput(
+        assessment=assessment,
+        findings=findings,
+        explanation=explanation,
+        criterion_quote=evidence.criterion,
+        profile_quotes=quotes,
+        information_to_check=information_to_check,
+    )
 
 
 def assess_prior_therapy(

@@ -7,12 +7,14 @@ from pydantic import BaseModel, ValidationError
 
 from trial_prescreening.model import MockAssessmentModel
 from trial_prescreening.therapy_assessment import (
+    AssessmentCitationError,
     AssessmentConsistencyError,
     AssessmentResponseError,
     TherapyAssessmentInput,
     TherapyAssessmentOutput,
     TherapyEvidenceExtraction,
     assess_prior_therapy,
+    derive_prior_therapy_assessment,
     extract_prior_therapy_evidence,
 )
 
@@ -100,6 +102,42 @@ def test_extract_prior_therapy_rejects_invalid_response(
 ) -> None:
     with pytest.raises(AssessmentResponseError, match=message):
         extract_prior_therapy_evidence(_CASES[0].input, MockAssessmentModel(response))
+
+
+@pytest.mark.parametrize(
+    ("case_id", "support", "denial"),
+    [
+        ("paraphrased-history", True, False),
+        ("explicit-denial", False, True),
+        ("conflicting-history", True, True),
+        ("unspecified-regimen", False, False),
+    ],
+)
+def test_derive_prior_therapy_assessment_matches_rubric(
+    case_id: str, support: bool, denial: bool
+) -> None:
+    case = next(case for case in _CASES if case.id == case_id)
+    excerpts = case.input.profile_excerpts
+    extraction = TherapyEvidenceExtraction(
+        support_quote=excerpts[0] if support else None,
+        denial_quote=excerpts[-1] if denial else None,
+    )
+
+    result = derive_prior_therapy_assessment(case.input, extraction)
+
+    assert result.assessment == case.expected.assessment
+    assert result.findings == case.expected.findings
+    assert result.criterion_quote == case.input.criterion
+    assert result.profile_quotes == (excerpts if support or denial else [])
+    assert (result.information_to_check is not None) == (result.assessment == "unknown")
+
+
+def test_derive_prior_therapy_assessment_rejects_an_unverified_quote() -> None:
+    extraction = TherapyEvidenceExtraction(
+        support_quote="Invented treatment evidence.", denial_quote=None
+    )
+    with pytest.raises(AssessmentCitationError, match="Profile quote"):
+        derive_prior_therapy_assessment(_CASES[0].input, extraction)
 
 
 @pytest.mark.parametrize("case", _CASES, ids=lambda case: case.id)

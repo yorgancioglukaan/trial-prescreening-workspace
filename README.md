@@ -71,6 +71,8 @@ It requires internet access, requests one recruiting study, and assesses its age
 
 With [Ollama](https://ollama.com/download) running locally, download the default model with `ollama pull qwen3:4b`. From Python, pass `OllamaAssessmentModel()` to `assess_prior_therapy(evidence, model)` with a `TherapyAssessmentInput` containing fictional excerpts. The adapter connects to `127.0.0.1:11434`. The search API and default tests run without Ollama.
 
+Run the five fictional evaluation cases with `uv run --locked python -m trial_prescreening.evaluate_therapy`. The JSON report records generation settings, per-case latency, schema and citation checks, and label agreement for accepted responses. Review explanations and quotes for interpretation errors.
+
 ## Trial data
 
 The [fixture manifest](m0-fixtures.json) contains public study references and wholly synthetic test cases. To download the selected structured fields from ClinicalTrials.gov for local review, run:

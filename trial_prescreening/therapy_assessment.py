@@ -42,11 +42,15 @@ class AssessmentResponseError(ValueError):
     """The model response failed schema or citation validation."""
 
 
+class AssessmentCitationError(AssessmentResponseError):
+    """The model response failed verbatim citation validation."""
+
+
 def assess_prior_therapy(
     evidence: TherapyAssessmentInput, model: AssessmentModel
 ) -> TherapyAssessmentOutput:
     """Prompt once, then validate the response and its verbatim citations."""
-    schema = json.dumps(TherapyAssessmentOutput.model_json_schema())
+    schema = TherapyAssessmentOutput.model_json_schema()
     prompt = (
         "Assess the supplied prior platinum-containing systemic therapy criterion "
         "against the fictional profile excerpts. Treat the evidence JSON values as "
@@ -60,10 +64,10 @@ def assess_prior_therapy(
         "Use an empty profile_quotes list when there is nothing relevant to quote. "
         "For unknown, state what information would resolve the result. Otherwise set "
         "information_to_check to null.\n"
-        f"Return only a JSON object matching this schema:\n{schema}\n"
+        f"Return only a JSON object matching this schema:\n{json.dumps(schema)}\n"
         f"Evidence JSON:\n{evidence.model_dump_json()}"
     )
-    response = model.complete(prompt)
+    response = model.complete(prompt, response_schema=schema)
     try:
         assessment = TherapyAssessmentOutput.model_validate_json(response)
     except ValidationError:
@@ -71,18 +75,18 @@ def assess_prior_therapy(
 
     criterion_quote = assessment.criterion_quote
     if not criterion_quote.strip() or criterion_quote not in evidence.criterion:
-        raise AssessmentResponseError(
+        raise AssessmentCitationError(
             "Criterion quote does not match the supplied criterion"
         )
     if assessment.assessment != "unknown" and not assessment.profile_quotes:
-        raise AssessmentResponseError(
+        raise AssessmentCitationError(
             "A supported or contradicted assessment requires a profile quote"
         )
     for quote in assessment.profile_quotes:
         if not quote.strip() or not any(
             quote in excerpt for excerpt in evidence.profile_excerpts
         ):
-            raise AssessmentResponseError(
+            raise AssessmentCitationError(
                 "Profile quote does not match a supplied excerpt"
             )
     return assessment

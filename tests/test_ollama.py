@@ -33,7 +33,11 @@ def test_ollama_requests_a_single_local_json_generation(
     )
     model: AssessmentModel = OllamaAssessmentModel()
 
-    assert model.complete("Assess fictional evidence.") == generated
+    schema = {"type": "object"}
+    assert (
+        model.complete("Assess fictional evidence.", response_schema=schema)
+        == generated
+    )
 
     connection.request.assert_called_once()
     assert connection.request.call_args.args == ("POST", "/api/generate")
@@ -41,7 +45,7 @@ def test_ollama_requests_a_single_local_json_generation(
         "model": "qwen3:4b",
         "prompt": "Assess fictional evidence.",
         "stream": False,
-        "format": "json",
+        "format": schema,
         "think": False,
         "options": {"temperature": 0, "num_predict": 512},
     }

@@ -4,6 +4,7 @@ import json
 from contextlib import closing
 from dataclasses import dataclass
 from http.client import HTTPConnection, HTTPException
+from typing import Any
 
 
 class OllamaError(RuntimeError):
@@ -15,17 +16,24 @@ class OllamaAssessmentModel:
     model: str = "qwen3:4b"
     port: int = 11434
     timeout: float = 120.0
+    temperature: float = 0.0
+    num_predict: int = 512
 
-    def complete(self, prompt: str, /) -> str:
+    def complete(
+        self, prompt: str, /, *, response_schema: dict[str, Any] | None = None
+    ) -> str:
         """Request one JSON generation from the loopback Ollama server."""
         body = json.dumps(
             {
                 "model": self.model,
                 "prompt": prompt,
                 "stream": False,
-                "format": "json",
+                "format": response_schema if response_schema is not None else "json",
                 "think": False,
-                "options": {"temperature": 0, "num_predict": 512},
+                "options": {
+                    "temperature": self.temperature,
+                    "num_predict": self.num_predict,
+                },
             }
         )
         try:

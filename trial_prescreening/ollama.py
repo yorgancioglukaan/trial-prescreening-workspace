@@ -20,13 +20,19 @@ class OllamaAssessmentModel:
     num_predict: int = 512
 
     def complete(
-        self, prompt: str, /, *, response_schema: dict[str, Any] | None = None
+        self,
+        prompt: str,
+        /,
+        *,
+        system: str | None = None,
+        response_schema: dict[str, Any] | None = None,
     ) -> str:
         """Request one JSON generation from the loopback Ollama server."""
         body = json.dumps(
             {
                 "model": self.model,
                 "prompt": prompt,
+                **({"system": system} if system is not None else {}),
                 "stream": False,
                 "format": response_schema if response_schema is not None else "json",
                 "think": False,

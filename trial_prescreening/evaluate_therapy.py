@@ -1,6 +1,7 @@
 """Run the fictional prior-therapy cases against a local model."""
 
 import json
+from argparse import ArgumentParser
 from datetime import UTC, datetime
 from pathlib import Path
 from time import perf_counter
@@ -11,6 +12,7 @@ from trial_prescreening.model import AssessmentModel
 from trial_prescreening.ollama import OllamaAssessmentModel, OllamaError
 from trial_prescreening.therapy_assessment import (
     AssessmentCitationError,
+    AssessmentConsistencyError,
     AssessmentResponseError,
     TherapyAssessmentInput,
     TherapyAssessmentOutput,
@@ -32,12 +34,20 @@ def evaluate_case(case: EvaluationCase, model: AssessmentModel) -> dict[str, obj
         "actual_assessment": None,
         "label_matches": None,
         "schema_valid": None,
+        "consistency_valid": None,
         "citations_valid": None,
     }
     try:
         result = assess_prior_therapy(case.input, model)
     except AssessmentCitationError as error:
-        report.update(schema_valid=True, citations_valid=False, error=str(error))
+        report.update(
+            schema_valid=True,
+            consistency_valid=True,
+            citations_valid=False,
+            error=str(error),
+        )
+    except AssessmentConsistencyError as error:
+        report.update(schema_valid=True, consistency_valid=False, error=str(error))
     except AssessmentResponseError as error:
         report.update(schema_valid=False, error=str(error))
     except OllamaError as error:
@@ -47,6 +57,7 @@ def evaluate_case(case: EvaluationCase, model: AssessmentModel) -> dict[str, obj
             actual_assessment=result.assessment,
             label_matches=result.assessment == case.expected.assessment,
             schema_valid=True,
+            consistency_valid=True,
             citations_valid=True,
             output=result.model_dump(mode="json"),
         )
@@ -55,14 +66,21 @@ def evaluate_case(case: EvaluationCase, model: AssessmentModel) -> dict[str, obj
 
 
 def main() -> None:
-    fixture = (
-        Path(__file__).resolve().parents[1] / "tests/fixtures/prior_therapy_cases.json"
+    parser = ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--fixture",
+        type=Path,
+        default=Path(__file__).resolve().parents[1]
+        / "tests/fixtures/prior_therapy_cases.json",
+        help="Path to a JSON file of fictional evaluation cases",
     )
+    fixture: Path = parser.parse_args().fixture
     cases = TypeAdapter(list[EvaluationCase]).validate_json(fixture.read_bytes())
     model = OllamaAssessmentModel()
     report = {
         "run_at": datetime.now(UTC).isoformat(),
         "model": model.model,
+        "fixture": fixture.name,
         "generation": {
             "temperature": model.temperature,
             "num_predict": model.num_predict,

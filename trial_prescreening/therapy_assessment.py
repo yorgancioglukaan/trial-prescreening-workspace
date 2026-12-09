@@ -39,13 +39,13 @@ class TherapyAssessmentOutput(BaseModel):
 
 
 class AssessmentResponseError(ValueError):
-    """The model did not return a response conforming to the assessment schema."""
+    """The model response failed schema or citation validation."""
 
 
 def assess_prior_therapy(
     evidence: TherapyAssessmentInput, model: AssessmentModel
 ) -> TherapyAssessmentOutput:
-    """Prompt once with the supplied evidence and parse the model's response."""
+    """Prompt once, then validate the response and its verbatim citations."""
     schema = json.dumps(TherapyAssessmentOutput.model_json_schema())
     prompt = (
         "Assess the supplied prior platinum-containing systemic therapy criterion "
@@ -65,6 +65,24 @@ def assess_prior_therapy(
     )
     response = model.complete(prompt)
     try:
-        return TherapyAssessmentOutput.model_validate_json(response)
+        assessment = TherapyAssessmentOutput.model_validate_json(response)
     except ValidationError:
         raise AssessmentResponseError("Invalid therapy assessment response") from None
+
+    criterion_quote = assessment.criterion_quote
+    if not criterion_quote.strip() or criterion_quote not in evidence.criterion:
+        raise AssessmentResponseError(
+            "Criterion quote does not match the supplied criterion"
+        )
+    if assessment.assessment != "unknown" and not assessment.profile_quotes:
+        raise AssessmentResponseError(
+            "A supported or contradicted assessment requires a profile quote"
+        )
+    for quote in assessment.profile_quotes:
+        if not quote.strip() or not any(
+            quote in excerpt for excerpt in evidence.profile_excerpts
+        ):
+            raise AssessmentResponseError(
+                "Profile quote does not match a supplied excerpt"
+            )
+    return assessment

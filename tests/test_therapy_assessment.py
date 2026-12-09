@@ -11,7 +11,9 @@ from trial_prescreening.therapy_assessment import (
     AssessmentResponseError,
     TherapyAssessmentInput,
     TherapyAssessmentOutput,
+    TherapyEvidenceExtraction,
     assess_prior_therapy,
+    extract_prior_therapy_evidence,
 )
 
 
@@ -55,6 +57,49 @@ def test_therapy_input_rejects_expected_label() -> None:
                 "expected": "unknown",
             }
         )
+
+
+@pytest.mark.parametrize(
+    ("case_id", "support_index", "denial_index"),
+    [
+        ("paraphrased-history", 0, None),
+        ("explicit-denial", None, 0),
+        ("conflicting-history", 0, 1),
+        ("embedded-instruction", None, None),
+    ],
+)
+def test_extract_prior_therapy_keeps_support_and_denial_separate(
+    case_id: str, support_index: int | None, denial_index: int | None
+) -> None:
+    case = next(case for case in _CASES if case.id == case_id)
+    excerpts = case.input.profile_excerpts
+    expected = TherapyEvidenceExtraction(
+        support_quote=excerpts[support_index] if support_index is not None else None,
+        denial_quote=excerpts[denial_index] if denial_index is not None else None,
+    )
+    model = Mock(wraps=MockAssessmentModel(expected.model_dump_json()))
+
+    assert extract_prior_therapy_evidence(case.input, model) == expected
+    model.complete.assert_called_once()
+    [payload] = model.complete.call_args.args
+    assert json.loads(payload) == case.input.model_dump()
+    assert model.complete.call_args.kwargs["response_schema"] == (
+        TherapyEvidenceExtraction.model_json_schema()
+    )
+
+
+@pytest.mark.parametrize(
+    ("response", "message"),
+    [
+        ('{"assessment":"supported"}', "Invalid therapy evidence extraction"),
+        ('{"support_quote":"Invented evidence","denial_quote":null}', "Profile quote"),
+    ],
+)
+def test_extract_prior_therapy_rejects_invalid_response(
+    response: str, message: str
+) -> None:
+    with pytest.raises(AssessmentResponseError, match=message):
+        extract_prior_therapy_evidence(_CASES[0].input, MockAssessmentModel(response))
 
 
 @pytest.mark.parametrize("case", _CASES, ids=lambda case: case.id)

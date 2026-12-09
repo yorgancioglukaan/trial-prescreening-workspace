@@ -3,12 +3,17 @@
 import json
 import re
 from dataclasses import dataclass
+from datetime import UTC
+from email.utils import parsedate_to_datetime
+from time import sleep, time
 from typing import Any
+from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import urlopen
 
 API = "https://clinicaltrials.gov/api/v2"
 DEFAULT_RESULT_LIMIT = 20
+_MAX_RATE_LIMIT_DELAY = 10.0
 _STUDY_ID = re.compile(r"NCT[0-9]{8}")
 
 
@@ -90,6 +95,45 @@ def parse_study_record(payload: object, requested_id: str | None = None) -> Stud
 
 
 def fetch_json(url: str) -> Any:
+    """Read registry JSON, retrying transient failures up to twice."""
+    for delay in (0.5, 1.0):
+        try:
+            return _fetch_json_once(url)
+        except HTTPError as error:
+            if error.code == 429:
+                retry_after = _retry_after_seconds(error.headers.get("Retry-After"))
+                if retry_after is not None:
+                    delay = max(delay, retry_after)
+                if delay > _MAX_RATE_LIMIT_DELAY:
+                    raise
+            elif error.code not in {500, 502, 503, 504}:
+                raise
+            error.close()
+        except URLError as error:
+            if not isinstance(error.reason, (TimeoutError, ConnectionError)):
+                raise
+        except (TimeoutError, ConnectionError):
+            pass
+        sleep(delay)
+    return _fetch_json_once(url)
+
+
+def _retry_after_seconds(value: str | None) -> float | None:
+    if not value:
+        return None
+    value = value.strip()
+    if value.isascii() and value.isdecimal():
+        return float(value)
+    try:
+        retry_at = parsedate_to_datetime(value)
+        if retry_at.tzinfo is None:
+            retry_at = retry_at.replace(tzinfo=UTC)
+        return max(0.0, retry_at.timestamp() - time())
+    except (ValueError, OverflowError):
+        return None
+
+
+def _fetch_json_once(url: str) -> Any:
     with urlopen(url, timeout=30) as response:
         return json.load(response)
 

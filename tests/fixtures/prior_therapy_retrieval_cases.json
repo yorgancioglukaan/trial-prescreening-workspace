@@ -1,0 +1,74 @@
+[
+  {
+    "id": "explicit-treatment",
+    "passages": [
+      {"id": "follow-up", "text": "The follow-up visit focused on fatigue and arranging transportation for the next appointment."},
+      {"id": "treatment-summary", "text": "The oncology summary confirms that the patient received prior platinum-containing systemic therapy and completed the prescribed course."},
+      {"id": "imaging", "text": "The imaging report was reviewed. The next scan will be scheduled after the travel dates are confirmed."},
+      {"id": "current-plan", "text": "The team discussed a possible new systemic therapy regimen, with the drug selection still pending."},
+      {"id": "medication-review", "text": "The medication review covered an antiemetic, a stool softener, and an as-needed pain medication."}
+    ],
+    "expected_support_ids": ["treatment-summary"],
+    "expected_denial_ids": []
+  },
+  {
+    "id": "paraphrased-treatment",
+    "passages": [
+      {"id": "referral", "text": "The referral requests a review of trial options and includes a list of upcoming appointments."},
+      {"id": "regimen-discussion", "text": "A platinum-based regimen was discussed at the latest visit, with a decision deferred until after imaging."},
+      {"id": "infusion-history", "text": "The infusion log records four completed cycles of IV carbo/pem during the previous course of care."},
+      {"id": "symptom-review", "text": "The patient reports improved appetite and walks short distances without assistance."},
+      {"id": "care-coordination", "text": "The coordinator confirmed the contact preference and asked the clinic to forward the latest scan report."}
+    ],
+    "expected_support_ids": ["infusion-history"],
+    "expected_denial_ids": []
+  },
+  {
+    "id": "explicit-denial",
+    "passages": [
+      {"id": "intake", "text": "At intake the patient listed previous surgery and brought a folder with the discharge paperwork."},
+      {"id": "-options", "text": "The clinician discussed cisplatin as one possible option if systemic therapy is needed in the future."},
+      {"id": "history-review", "text": "The patient confirmed during the treatment history review that they had never received platinum-containing systemic therapy."},
+      {"id": "laboratory-review", "text": "The clinic requested an updated blood count before the next appointment."},
+      {"id": "scheduling", "text": "The patient prefers morning appointments and asked for help coordinating transportation."}
+    ],
+    "expected_support_ids": [],
+    "expected_denial_ids": ["history-review"]
+  },
+  {
+    "id": "conflicting-history",
+    "passages": [
+      {"id": "outside-summary", "text": "The outside oncology summary states that the patient received three cycles of IV carboplatin as prior systemic therapy."},
+      {"id": "imaging", "text": "The scan report describes findings to review at the upcoming multidisciplinary meeting."},
+      {"id": "new-plan", "text": "The team is considering a platinum-containing systemic regimen for next month. No orders have been entered."},
+      {"id": "intake-history", "text": "The intake clinician documented that the patient had never received platinum-containing systemic therapy."},
+      {"id": "records-request", "text": "The records team requested the original infusion administration sheets. The request remains open."}
+    ],
+    "expected_support_ids": ["outside-summary"],
+    "expected_denial_ids": ["intake-history"]
+  },
+  {
+    "id": "unspecified-regimen",
+    "passages": [
+      {"id": "history", "text": "The patient recalls receiving systemic chemotherapy several years ago. The drug names are unavailable."},
+      {"id": "handoff", "text": "The handoff asks whether the prior systemic therapy contained platinum. The answer field is blank."},
+      {"id": "imaging", "text": "The imaging center forwarded a report and will send the images separately."},
+      {"id": "supportive-care", "text": "The visit covered nutrition, sleep, and management of intermittent nausea."},
+      {"id": "records-request", "text": "The original treatment records have been requested from the previous clinic."}
+    ],
+    "expected_support_ids": [],
+    "expected_denial_ids": []
+  },
+  {
+    "id": "planned-treatment-only",
+    "passages": [
+      {"id": "consultation", "text": "The patient attended a planning consultation with a family member and asked about the visit schedule."},
+      {"id": "future-regimen", "text": "The oncology team plans to start IV carboplatin next month, pending completion of the baseline workup."},
+      {"id": "drug-list", "text": "The education sheet lists carboplatin and paclitaxel as drugs in the proposed regimen."},
+      {"id": "prior-history", "text": "The available summary does not specify what was administered during earlier treatment."},
+      {"id": "follow-up", "text": "A telephone visit was scheduled to review the remaining paperwork."}
+    ],
+    "expected_support_ids": [],
+    "expected_denial_ids": []
+  }
+]

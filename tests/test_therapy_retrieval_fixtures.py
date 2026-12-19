@@ -3,21 +3,16 @@ from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, StringConstraints, TypeAdapter
 
+from trial_prescreening.therapy_retrieval import TherapyPassage
+
 NonEmptyText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
-
-
-class Passage(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    id: NonEmptyText
-    text: NonEmptyText
 
 
 class RetrievalCase(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     id: NonEmptyText
-    passages: list[Passage]
+    passages: list[TherapyPassage]
     expected_support_ids: list[NonEmptyText]
     expected_denial_ids: list[NonEmptyText]
 

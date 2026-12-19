@@ -75,6 +75,16 @@ Run the five fictional baseline cases with `uv run --locked python -m trial_pres
 
 Append `--workflow extract-then-decide` to evaluate evidence extraction followed by the fixed decision rules. The report records the extracted quotes and whether the presence of support and denial matches the expected case. Use `--fixture tests/fixtures/prior_therapy_workflow_cases.json` for the two additional workflow cases.
 
+### Keyword evidence retrieval baseline
+
+Run the retrieval-only evaluation on six labeled fictional profiles:
+
+```sh
+uv run --locked python -m trial_prescreening.evaluate_therapy_retrieval --k 2
+```
+
+The JSON report includes ranked passages and recall for support and denial separately. Recall is `null` when there are no labeled passages of that kind. For conflicting cases it also reports whether at least one passage from each side was found. At `k=2`, the keyword baseline retrieved 3 of 3 supporting passages and 1 of 2 denying passages. In the conflict case, a planned treatment passage ranked ahead of the denial, so only one side was retrieved.
+
 ## Trial data
 
 The [fixture manifest](m0-fixtures.json) contains public study references and wholly synthetic test cases. To download the selected structured fields from ClinicalTrials.gov for local review, run:

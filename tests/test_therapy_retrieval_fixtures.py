@@ -1,20 +1,8 @@
 from pathlib import Path
-from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, StringConstraints, TypeAdapter
+from pydantic import TypeAdapter
 
-from trial_prescreening.therapy_retrieval import TherapyPassage
-
-NonEmptyText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
-
-
-class RetrievalCase(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    id: NonEmptyText
-    passages: list[TherapyPassage]
-    expected_support_ids: list[NonEmptyText]
-    expected_denial_ids: list[NonEmptyText]
+from trial_prescreening.evaluate_therapy_retrieval import RetrievalCase
 
 
 def test_retrieval_fixtures_have_valid_passage_labels() -> None:

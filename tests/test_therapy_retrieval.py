@@ -1,8 +1,12 @@
+from unittest.mock import Mock
+
 import pytest
 
+from trial_prescreening.ollama import OllamaEmbeddingModel
 from trial_prescreening.therapy_retrieval import (
     TherapyPassage,
     rank_prior_therapy_passages,
+    rank_prior_therapy_passages_by_embedding,
 )
 
 
@@ -51,3 +55,35 @@ def test_zero_budget_or_no_keyword_matches_returns_no_passages() -> None:
 def test_negative_budget_is_rejected() -> None:
     with pytest.raises(ValueError, match="k must be nonnegative"):
         rank_prior_therapy_passages([], k=-1)
+
+
+def test_embedding_ranking_uses_cosine_and_keeps_tied_passages_in_order() -> None:
+    distractor = TherapyPassage(id="visit", text="Scheduled a follow-up visit.")
+    denial = TherapyPassage(id="denial", text="  Never received IV carboplatin.  ")
+    support = TherapyPassage(id="support", text="Received IV cisplatin.")
+    model = Mock(spec=OllamaEmbeddingModel)
+    model.embed.return_value = [[1, 0], [10, 10], [1, 0], [4, 0]]
+
+    ranked = rank_prior_therapy_passages_by_embedding(
+        [distractor, denial, support], model, k=2
+    )
+
+    assert ranked == [denial, support]
+    assert ranked[0].text == "  Never received IV carboplatin.  "
+    model.embed.assert_called_once_with(
+        [
+            "task: search result | query: History of prior platinum-containing systemic therapy",
+            *(f"title: none | text: {p.text}" for p in [distractor, denial, support]),
+        ]
+    )
+
+
+def test_embedding_ranking_skips_requests_when_no_passages_can_be_returned() -> None:
+    model = Mock(spec=OllamaEmbeddingModel)
+    passage = TherapyPassage(id="support", text="Received IV cisplatin.")
+
+    assert rank_prior_therapy_passages_by_embedding([passage], model, k=0) == []
+    assert rank_prior_therapy_passages_by_embedding([], model, k=2) == []
+    with pytest.raises(ValueError, match="k must be nonnegative"):
+        rank_prior_therapy_passages_by_embedding([passage], model, k=-1)
+    model.embed.assert_not_called()

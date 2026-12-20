@@ -1,4 +1,5 @@
 import json
+from unittest.mock import Mock
 
 import pytest
 
@@ -7,6 +8,7 @@ from trial_prescreening.evaluate_therapy_retrieval import (
     evaluate_case,
     main,
 )
+from trial_prescreening.ollama import OllamaEmbeddingModel
 from trial_prescreening.therapy_retrieval import TherapyPassage
 
 
@@ -68,3 +70,25 @@ def test_cli_reports_fixture_totals(capsys: pytest.CaptureFixture[str]) -> None:
     assert report["support"] == {"found": 0, "expected": 3, "recall": 0.0}
     assert report["denial"] == {"found": 0, "expected": 2, "recall": 0.0}
     assert report["conflicts"] == {"both_sides_found": 0, "total": 1}
+
+
+def test_cli_uses_embedding_ranking_in_the_same_report(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    embed = Mock(return_value=[[1.0, 0.0], *[[0.0, 1.0]] * 3, [1.0, 0.0], [0.0, 1.0]])
+    monkeypatch.setattr(OllamaEmbeddingModel, "embed", embed)
+
+    main(["--retriever", "embedding", "--k", "1"])
+
+    report = json.loads(capsys.readouterr().out)
+    assert report["retriever"] == "embedding"
+    assert report["model"] == "embeddinggemma-biomed"
+    assert report["k"] == 1
+    conflict = next(
+        case for case in report["cases"] if case["id"] == "conflicting-history"
+    )
+    assert [passage["id"] for passage in conflict["retrieved"]] == ["intake-history"]
+    assert conflict["denial"]["recall"] == 1.0
+    assert conflict["support"]["recall"] == 0.0
+    assert conflict["both_sides_found"] is False
+    assert embed.call_count == len(report["cases"])

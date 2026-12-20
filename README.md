@@ -75,15 +75,27 @@ Run the five fictional baseline cases with `uv run --locked python -m trial_pres
 
 Append `--workflow extract-then-decide` to evaluate evidence extraction followed by the fixed decision rules. The report records the extracted quotes and whether the presence of support and denial matches the expected case. Use `--fixture tests/fixtures/prior_therapy_workflow_cases.json` for the two additional workflow cases.
 
-### Keyword evidence retrieval baseline
+### Prior-therapy evidence retrieval comparison
 
-Run the retrieval-only evaluation on six labeled fictional profiles:
+Run both retrievers on the same six labeled fictional profiles. The embedding run requires local Ollama and the `embeddinggemma-biomed` model (`ollama pull embeddinggemma-biomed`).
 
 ```sh
-uv run --locked python -m trial_prescreening.evaluate_therapy_retrieval --k 2
+for k in 1 2; do
+  uv run --locked python -m trial_prescreening.evaluate_therapy_retrieval --k "$k"
+  uv run --locked python -m trial_prescreening.evaluate_therapy_retrieval --retriever embedding --k "$k"
+done
 ```
 
-The JSON report includes ranked passages and recall for support and denial separately. Recall is `null` when there are no labeled passages of that kind. For conflicting cases it also reports whether at least one passage from each side was found. At `k=2`, the keyword baseline retrieved 3 of 3 supporting passages and 1 of 2 denying passages. In the conflict case, a planned treatment passage ranked ahead of the denial, so only one side was retrieved.
+The JSON report includes ranked passages and recall for support and denial separately. Recall is `null` when there are no labeled passages of that kind. For conflicting cases it also reports whether at least one passage from each side was found.
+
+| Retriever | Budget | Supporting passages found | Denying passages found | Conflicts with both sides found |
+| --- | ---: | ---: | ---: | ---: |
+| Keyword | 1 | 2/3 | 0/2 | 0/1 |
+| EmbeddingGemma Biomed | 1 | 2/3 | 1/2 | 0/1 |
+| Keyword | 2 | 3/3 | 1/2 | 0/1 |
+| EmbeddingGemma Biomed | 2 | 3/3 | 2/2 | 1/1 |
+
+At `k=2`, EmbeddingGemma retrieved the explicit denial in the conflict case. The keyword ranker placed a planned treatment passage above that denial. Both rankers placed a planned regimen discussion above the paraphrased treatment history at `k=1`. These counts describe the six synthetic profiles and measure retrieval alone.
 
 ## Trial data
 

@@ -1,4 +1,4 @@
-"""Evaluate keyword retrieval against labeled passages from fictional profiles."""
+"""Evaluate retrieval against labeled passages from fictional profiles."""
 
 import json
 from argparse import ArgumentParser
@@ -8,10 +8,12 @@ from typing import TypedDict
 
 from pydantic import BaseModel, ConfigDict, TypeAdapter
 
+from trial_prescreening.ollama import OllamaEmbeddingModel
 from trial_prescreening.therapy_retrieval import (
     NonBlankText,
     TherapyPassage,
     rank_prior_therapy_passages,
+    rank_prior_therapy_passages_by_embedding,
 )
 
 
@@ -48,8 +50,15 @@ def _recall(found: int, expected: int) -> Recall:
     }
 
 
-def evaluate_case(case: RetrievalCase, *, k: int) -> CaseReport:
-    retrieved = rank_prior_therapy_passages(case.passages, k=k)
+def evaluate_case(
+    case: RetrievalCase, *, k: int, embedding_model: OllamaEmbeddingModel | None = None
+) -> CaseReport:
+    if embedding_model is None:
+        retrieved = rank_prior_therapy_passages(case.passages, k=k)
+    else:
+        retrieved = rank_prior_therapy_passages_by_embedding(
+            case.passages, embedding_model, k=k
+        )
     retrieved_ids = {passage.id for passage in retrieved}
     support_found = len(retrieved_ids.intersection(case.expected_support_ids))
     denial_found = len(retrieved_ids.intersection(case.expected_denial_ids))
@@ -81,16 +90,23 @@ def main(argv: Sequence[str] | None = None) -> None:
         help="Path to a JSON file of labeled fictional profiles",
     )
     parser.add_argument("--k", type=int, default=2, help="Passage budget (default: 2)")
+    parser.add_argument(
+        "--retriever", choices=("keyword", "embedding"), default="keyword"
+    )
     args = parser.parse_args(argv)
     if args.k < 0:
         parser.error("--k must be nonnegative")
 
     fixture: Path = args.fixture
     cases = TypeAdapter(list[RetrievalCase]).validate_json(fixture.read_bytes())
-    results = [evaluate_case(case, k=args.k) for case in cases]
+    embedding_model = OllamaEmbeddingModel() if args.retriever == "embedding" else None
+    results = [
+        evaluate_case(case, k=args.k, embedding_model=embedding_model) for case in cases
+    ]
     report = {
         "fixture": fixture.name,
-        "retriever": "keyword",
+        "retriever": args.retriever,
+        **({"model": embedding_model.model} if embedding_model is not None else {}),
         "k": args.k,
         "support": _recall(
             sum(result["support"]["found"] for result in results),

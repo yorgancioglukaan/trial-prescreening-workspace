@@ -119,3 +119,83 @@ def test_bounded_cli_sends_identical_inputs_to_both_providers(
     assert hosted_report["extraction_model"] == "test-model"
     assert hosted.call_args_list == local.call_args_list
     assert hosted.call_count == 19
+
+
+def test_fixed_cli_applies_passage_budget_to_both_rankers(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    complete = Mock(return_value='{"support_quote":null,"denial_quote":null}')
+    embed = Mock(side_effect=lambda texts: [[1.0, 0.0] for _ in texts])
+    monkeypatch.setattr(
+        evaluate_retrieval_assessment.OllamaAssessmentModel, "complete", complete
+    )
+    monkeypatch.setattr(
+        evaluate_retrieval_assessment.OllamaEmbeddingModel, "embed", embed
+    )
+
+    evaluate_retrieval_assessment.main(["--k", "3"])
+
+    report = json.loads(capsys.readouterr().out)
+    conflict = next(
+        case for case in report["cases"] if case["id"] == "conflicting-history"
+    )
+    assert report["k"] == 3
+    assert conflict["keyword"]["passage_ids"] == [
+        "outside-summary",
+        "new-plan",
+        "intake-history",
+    ]
+    assert len(conflict["embedding"]["passage_ids"]) == 3
+    assert len(conflict["full"]["passage_ids"]) == 5
+
+
+def test_held_out_cli_sends_identical_fixed_inputs_to_openai_and_ollama(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    response = '{"support_quote":null,"denial_quote":null}'
+    local = Mock(return_value=response)
+    hosted = Mock(return_value=response)
+    embed = Mock(side_effect=lambda texts: [[1.0, 0.0] for _ in texts])
+    monkeypatch.setattr(
+        evaluate_retrieval_assessment.OllamaAssessmentModel, "complete", local
+    )
+    monkeypatch.setattr(
+        evaluate_retrieval_assessment.OllamaEmbeddingModel, "embed", embed
+    )
+    monkeypatch.setattr(OpenAIAssessmentModel, "complete", hosted)
+    monkeypatch.setenv("OPENAI_API_KEY", "dummy-key")
+    args = [
+        "--fixture",
+        str(evaluate_retrieval_assessment.HELD_OUT_FIXTURE),
+        "--k",
+        "3",
+    ]
+
+    evaluate_retrieval_assessment.main(args)
+    local_report = json.loads(capsys.readouterr().out)
+    evaluate_retrieval_assessment.main(
+        [*args, "--provider", "openai", "--model", "test-model"]
+    )
+    hosted_report = json.loads(capsys.readouterr().out)
+
+    assert local_report["provider"] == "ollama"
+    assert hosted_report["provider"] == "openai"
+    assert hosted_report["extraction_model"] == "test-model"
+    assert hosted.call_args_list == local.call_args_list
+    assert hosted.call_count == 24
+
+
+def test_hosted_fixed_comparison_rejects_custom_fixture() -> None:
+    with pytest.raises(SystemExit) as error:
+        evaluate_retrieval_assessment.main(
+            [
+                "--fixture",
+                "custom.json",
+                "--provider",
+                "openai",
+                "--model",
+                "test-model",
+            ]
+        )
+
+    assert error.value.code == 2

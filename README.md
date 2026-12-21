@@ -179,6 +179,37 @@ One hosted `gpt-4.1-mini` run on the same profiles produced:
 
 All three hosted workflows handled the explicit-denial profile correctly. The conflicting profile still needed the third passage. For both models, fixed top three and the bounded workflow matched on assessment accuracy, and fixed top three used one fewer extraction call.
 
+### Held-out prior-therapy evaluation
+
+Run the fixed workflows on eight synthetic profiles kept separate from the development fixtures:
+
+```sh
+uv run --locked python -m trial_prescreening.evaluate_retrieval_assessment \
+  --fixture tests/fixtures/prior_therapy_held_out_cases.json --k 3
+```
+
+The run compares all passages, up to three keyword matches, and the top three EmbeddingGemma matches with the same local extractor. When a quote field is wrong, check whether any passage labeled for that field reached the extractor. If none did, retrieval missed that evidence. If a labeled passage was available, or the profile had no evidence for that field, the error is in extraction.
+
+One local `qwen3:4b` run produced the following results:
+
+| Passages supplied | Correct assessments | Labeled passages omitted | Incorrect quote fields in accepted responses | Rejected responses |
+| --- | ---: | ---: | ---: | ---: |
+| All passages | 2/8 | 0 | 11 | 0 |
+| Keyword top three | 4/8 | 0 | 7 | 0 |
+| EmbeddingGemma top three | 3/8 | 0 | 5 | 1 |
+
+Both rankers retained every labeled passage. The extractor missed treatment that had been stopped after administration and confused a denial limited to one drug with denial of the whole treatment class. It also swapped the support and denial quotes in some conflict responses while still yielding the expected `unknown` label. One EmbeddingGemma-input response was rejected because its quote did not match the supplied excerpts. The assessment counts include that rejection in the denominator.
+
+To repeat the comparison with OpenAI, keep Ollama running for EmbeddingGemma, set `OPENAI_API_KEY`, and append `--provider openai --model gpt-4.1-mini` to the command above. The hosted run made 24 requests on the bundled synthetic profiles. The ordered passage IDs matched the local run in every case.
+
+| Passages supplied | Correct assessments | Incorrect quote fields | Rejected responses | Median case latency |
+| --- | ---: | ---: | ---: | ---: |
+| All passages | 5/8 | 3 | 0 | 1.43 s |
+| Keyword top three | 6/8 | 2 | 0 | 1.61 s |
+| EmbeddingGemma top three | 6/8 | 2 | 0 | 1.36 s |
+
+In all three input modes, `gpt-4.1-mini` read a denial of one platinum drug and a denial limited to the current treatment course as denials of any prior platinum therapy. With all passages present, it also treated a cancelled order as evidence of administration, yielding `unknown` when the expected assessment was `contradicted`.
+
 ## Trial data
 
 The [fixture manifest](m0-fixtures.json) contains public study references and wholly synthetic test cases. To download the selected structured fields from ClinicalTrials.gov for local review, run:

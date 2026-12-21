@@ -4,6 +4,10 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 
+class ModelRequestError(RuntimeError):
+    """A provider could not complete a model request."""
+
+
 class AssessmentModel(Protocol):
     def complete(
         self,

@@ -18,7 +18,11 @@ from trial_prescreening.ollama import (
     OllamaAssessmentModel,
     OllamaError,
 )
-from trial_prescreening.openai_model import OpenAIAssessmentModel, OpenAIError
+from trial_prescreening.openai_model import (
+    OpenAIAssessmentModel,
+    OpenAIError,
+    OpenAIUsage,
+)
 from trial_prescreening.therapy_assessment import (
     AssessmentCitationError,
     AssessmentConsistencyError,
@@ -123,6 +127,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     fixture: Path = args.fixture
     model: AssessmentModel
     generation: dict[str, object]
+    usage: list[OpenAIUsage] = []
     if args.provider == "openai":
         if args.workflow != "extract-then-decide":
             parser.error("OpenAI requires --workflow extract-then-decide")
@@ -134,7 +139,7 @@ def main(argv: Sequence[str] | None = None) -> None:
             parser.error("OpenAI requires an explicit --model")
         if not getenv("OPENAI_API_KEY"):
             parser.error("Set OPENAI_API_KEY to enable OpenAI extraction")
-        openai_model = OpenAIAssessmentModel(model=args.model)
+        openai_model = OpenAIAssessmentModel(model=args.model, on_usage=usage.append)
         model = openai_model
         model_name = openai_model.model
         generation = {
@@ -154,15 +159,36 @@ def main(argv: Sequence[str] | None = None) -> None:
         }
 
     cases = TypeAdapter(list[EvaluationCase]).validate_json(fixture.read_bytes())
-    report = {
+    results = []
+    for case in cases:
+        previous_usage_count = len(usage)
+        result = evaluate_case(case, model, workflow=args.workflow)
+        if args.provider == "openai":
+            result["usage"] = usage[-1] if len(usage) > previous_usage_count else None
+        results.append(result)
+
+    report: dict[str, object] = {
         "run_at": datetime.now(UTC).isoformat(),
         "provider": args.provider,
         "model": model_name,
         "workflow": args.workflow,
         "fixture": fixture.name,
         "generation": generation,
-        "cases": [evaluate_case(case, model, workflow=args.workflow) for case in cases],
+        "cases": results,
     }
+    if args.provider == "openai":
+        report["usage"] = {
+            "cases_with_usage": len(usage),
+            "input_tokens": sum(item["input_tokens"] for item in usage)
+            if usage
+            else None,
+            "cached_input_tokens": sum(item["cached_input_tokens"] for item in usage)
+            if usage
+            else None,
+            "output_tokens": sum(item["output_tokens"] for item in usage)
+            if usage
+            else None,
+        }
     print(json.dumps(report, indent=2))
 
 

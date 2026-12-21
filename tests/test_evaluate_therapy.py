@@ -113,6 +113,48 @@ def test_openai_evaluates_the_same_synthetic_passages_as_ollama(
     ]
     assert openai_complete.call_args_list == ollama_complete.call_args_list
     assert openai_complete.call_count == 5
+    assert all(case["usage"] is None for case in openai_report["cases"])
+    assert openai_report["usage"]["cases_with_usage"] == 0
+    assert openai_report["usage"]["input_tokens"] is None
+
+
+def test_openai_evaluation_aggregates_usage_even_when_output_is_invalid(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def fake_model(*, model: str, on_usage: object) -> Mock:
+        assert model == "test-model"
+        assert callable(on_usage)
+
+        def complete(*args: object, **kwargs: object) -> str:
+            on_usage(
+                {"input_tokens": 120, "cached_input_tokens": 20, "output_tokens": 18}
+            )
+            return "{}"
+
+        return Mock(model=model, max_output_tokens=512, complete=complete)
+
+    monkeypatch.setenv("OPENAI_API_KEY", "dummy-key")
+    monkeypatch.setattr(evaluate_therapy, "OpenAIAssessmentModel", fake_model)
+    evaluate_therapy.main(
+        [
+            "--provider",
+            "openai",
+            "--model",
+            "test-model",
+            "--workflow",
+            "extract-then-decide",
+        ]
+    )
+
+    report = json.loads(capsys.readouterr().out)
+    assert report["cases"][0]["schema_valid"] is False
+    assert report["cases"][0]["usage"]["output_tokens"] == 18
+    assert report["usage"] == {
+        "cases_with_usage": 5,
+        "input_tokens": 600,
+        "cached_input_tokens": 100,
+        "output_tokens": 90,
+    }
 
 
 @pytest.mark.parametrize(

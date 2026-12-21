@@ -1,15 +1,47 @@
 """Opt-in OpenAI Responses adapter for structured synthetic evaluations."""
 
 import json
+from collections.abc import Callable
 from contextlib import closing
 from dataclasses import dataclass
 from http.client import HTTPException, HTTPSConnection
 from os import getenv
-from typing import Any
+from typing import Any, TypedDict
 
 
 class OpenAIError(RuntimeError):
     """OpenAI did not provide a usable structured response."""
+
+
+class OpenAIUsage(TypedDict):
+    input_tokens: int
+    cached_input_tokens: int
+    output_tokens: int
+
+
+def _parse_usage(result: dict[str, Any]) -> OpenAIUsage | None:
+    usage = result.get("usage")
+    if not isinstance(usage, dict):
+        return None
+    details = usage.get("input_tokens_details")
+    if not isinstance(details, dict):
+        return None
+    input_tokens = usage.get("input_tokens")
+    cached_tokens = details.get("cached_tokens")
+    output_tokens = usage.get("output_tokens")
+    if (
+        type(input_tokens) is not int
+        or type(cached_tokens) is not int
+        or type(output_tokens) is not int
+        or not 0 <= cached_tokens <= input_tokens
+        or output_tokens < 0
+    ):
+        return None
+    return {
+        "input_tokens": input_tokens,
+        "cached_input_tokens": cached_tokens,
+        "output_tokens": output_tokens,
+    }
 
 
 @dataclass(frozen=True)
@@ -17,6 +49,7 @@ class OpenAIAssessmentModel:
     model: str
     timeout: float = 60.0
     max_output_tokens: int = 512
+    on_usage: Callable[[OpenAIUsage], None] | None = None
 
     def complete(
         self,
@@ -64,6 +97,18 @@ class OpenAIAssessmentModel:
                     },
                 )
                 with conn.getresponse() as response:
+                    if response.status == 429:
+                        try:
+                            payload = json.load(response)
+                        except ValueError:
+                            payload = None
+                        error = (
+                            payload.get("error") if isinstance(payload, dict) else None
+                        )
+                        code = error.get("code") if isinstance(error, dict) else None
+                        if code in ("insufficient_quota", "rate_limit_exceeded"):
+                            raise OpenAIError(f"OpenAI returned HTTP 429 ({code})")
+                        raise OpenAIError("OpenAI returned HTTP 429")
                     if response.status != 200:
                         raise OpenAIError(f"OpenAI returned HTTP {response.status}")
                     result = json.load(response)
@@ -71,6 +116,11 @@ class OpenAIAssessmentModel:
             raise OpenAIError("Could not complete the OpenAI request") from None
         except ValueError:
             raise OpenAIError("OpenAI returned invalid JSON") from None
+
+        if isinstance(result, dict) and self.on_usage is not None:
+            usage = _parse_usage(result)
+            if usage is not None:
+                self.on_usage(usage)
 
         if not isinstance(result, dict) or result.get("status") != "completed":
             raise OpenAIError("OpenAI did not return a completed response")

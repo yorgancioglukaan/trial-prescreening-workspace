@@ -33,6 +33,11 @@ def test_openai_sends_the_existing_extraction_schema(
         monkeypatch,
         {
             "status": "completed",
+            "usage": {
+                "input_tokens": 120,
+                "input_tokens_details": {"cached_tokens": 20},
+                "output_tokens": 18,
+            },
             "output": [
                 {"type": "reasoning"},
                 {
@@ -49,12 +54,16 @@ def test_openai_sends_the_existing_extraction_schema(
             ],
         },
     )
-    model: AssessmentModel = OpenAIAssessmentModel(model="test-model")
+    usage = Mock()
+    model: AssessmentModel = OpenAIAssessmentModel(model="test-model", on_usage=usage)
     evidence = TherapyAssessmentInput(
         criterion="Prior platinum-containing systemic therapy", profile_excerpts=[quote]
     )
 
     assert extract_prior_therapy_evidence(evidence, model).denial_quote == quote
+    usage.assert_called_once_with(
+        {"input_tokens": 120, "cached_input_tokens": 20, "output_tokens": 18}
+    )
     connection.request.assert_called_once()
     assert connection.request.call_args.args == ("POST", "/v1/responses")
     kwargs = connection.request.call_args.kwargs
@@ -77,6 +86,17 @@ def test_openai_sends_the_existing_extraction_schema(
     ("status", "body", "message"),
     [
         (429, {"error": "sensitive details"}, "HTTP 429"),
+        (
+            429,
+            {"error": {"code": "insufficient_quota", "message": "sensitive details"}},
+            "HTTP 429.*insufficient_quota",
+        ),
+        (
+            429,
+            {"error": {"code": "rate_limit_exceeded"}},
+            "HTTP 429.*rate_limit_exceeded",
+        ),
+        (429, {"error": {"code": "sensitive details"}}, "HTTP 429$"),
         (200, {"status": "incomplete"}, "completed response"),
         (200, {"status": "completed", "output": []}, "no output text"),
         (

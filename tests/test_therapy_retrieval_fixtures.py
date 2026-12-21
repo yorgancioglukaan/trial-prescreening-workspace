@@ -8,7 +8,11 @@ from trial_prescreening.evaluate_therapy_retrieval import RetrievalCase
 
 @pytest.mark.parametrize(
     "filename",
-    ["prior_therapy_retrieval_cases.json", "prior_therapy_held_out_cases.json"],
+    [
+        "prior_therapy_retrieval_cases.json",
+        "prior_therapy_held_out_cases.json",
+        "prior_therapy_scope_evaluation_cases.json",
+    ],
 )
 def test_retrieval_fixtures_have_valid_passage_labels(filename: str) -> None:
     fixture = Path(__file__).parent / "fixtures" / filename

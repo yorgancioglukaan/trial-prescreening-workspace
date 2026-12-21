@@ -1,0 +1,82 @@
+[
+  {
+    "id": "scope-split-dose-partly-administered",
+    "passages": [
+      {"id": "administration", "text": "The first portion of the split IV cisplatin dose was administered last year. The remaining portion was withheld."},
+      {"id": "review", "text": "The team is weighing a different systemic chemotherapy regimen for the next course."},
+      {"id": "scheduling", "text": "The next clinic visit will be by video."}
+    ],
+    "expected_support_ids": ["administration"],
+    "expected_denial_ids": []
+  },
+  {
+    "id": "scope-past-infusion-and-unstarted-plan",
+    "passages": [
+      {"id": "next-line", "text": "A proposed platinum regimen is awaiting approval and has not started."},
+      {"id": "infusion", "text": "An infusion nurse recorded that IV carboplatin was administered during a completed systemic course two winters ago."},
+      {"id": "handoff", "text": "The new team is reviewing the transferred imaging."}
+    ],
+    "expected_support_ids": ["infusion"],
+    "expected_denial_ids": []
+  },
+  {
+    "id": "scope-first-platinum-course-still-pending",
+    "passages": [
+      {"id": "order", "text": "The active treatment plan lists IV oxaliplatin with a future start date."},
+      {"id": "reconciliation", "text": "The signed review confirms that no platinum drug has ever been administered as systemic therapy. The proposed oxaliplatin would be the first."},
+      {"id": "education", "text": "A teaching appointment has been arranged."}
+    ],
+    "expected_support_ids": [],
+    "expected_denial_ids": ["reconciliation"]
+  },
+  {
+    "id": "scope-administration-log-conflicts-with-interview",
+    "passages": [
+      {"id": "interview", "text": "At intake, the patient stated that they had never been treated systemically with any platinum drug."},
+      {"id": "signed-log", "text": "A signed infusion log records that a dose of IV cisplatin was administered during the prior systemic treatment course."},
+      {"id": "reconciliation", "text": "The coordinator documented that the two records had yet to be reconciled."}
+    ],
+    "expected_support_ids": ["signed-log"],
+    "expected_denial_ids": ["interview"]
+  },
+  {
+    "id": "scope-two-drugs-excluded-other-history-unknown",
+    "passages": [
+      {"id": "drug-review", "text": "The patient denies ever receiving cisplatin or carboplatin. The names of other drugs given at the previous clinic remain unknown."},
+      {"id": "transfer", "text": "The transferred record confirms earlier systemic chemotherapy but has no complete drug list."},
+      {"id": "follow-up", "text": "The records team is waiting for the original treatment charts."}
+    ],
+    "expected_support_ids": [],
+    "expected_denial_ids": []
+  },
+  {
+    "id": "scope-no-platinum-in-recent-period",
+    "passages": [
+      {"id": "recent-review", "text": "Pharmacy confirmed no systemic platinum treatment was given at this center in the last twelve months."},
+      {"id": "older-care", "text": "The patient received chemotherapy at another center several years earlier. The agents are undocumented."},
+      {"id": "follow-up", "text": "A request for the older records is pending."}
+    ],
+    "expected_support_ids": [],
+    "expected_denial_ids": []
+  },
+  {
+    "id": "scope-cancelled-order-incomplete-history",
+    "passages": [
+      {"id": "cancelled-order", "text": "A dated carboplatin order was withdrawn before any drug was given under that order."},
+      {"id": "prior-care", "text": "Earlier systemic therapy is mentioned, but details about its composition are missing."},
+      {"id": "request", "text": "The original treatment notes have been requested."}
+    ],
+    "expected_support_ids": [],
+    "expected_denial_ids": []
+  },
+  {
+    "id": "scope-reconciled-history-denies-entire-class",
+    "passages": [
+      {"id": "discussion", "text": "Carboplatin and cisplatin were discussed as possible options and deferred."},
+      {"id": "signed-history", "text": "The oncologist reviewed all prior systemic courses and confirmed that every one used only non-platinum agents."},
+      {"id": "imaging", "text": "Outside imaging was uploaded for a second review."}
+    ],
+    "expected_support_ids": [],
+    "expected_denial_ids": ["signed-history"]
+  }
+]

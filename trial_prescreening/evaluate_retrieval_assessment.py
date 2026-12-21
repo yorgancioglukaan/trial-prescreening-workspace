@@ -19,6 +19,7 @@ from trial_prescreening.ollama import (
 from trial_prescreening.openai_model import OpenAIAssessmentModel
 from trial_prescreening.therapy_assessment import (
     AssessmentResponseError,
+    ExtractionPrompt,
     TherapyAssessmentInput,
     TherapyAssessmentOutput,
     TherapyEvidenceExtraction,
@@ -38,6 +39,7 @@ DEFAULT_FIXTURE = (
     / "tests/fixtures/prior_therapy_retrieval_cases.json"
 )
 HELD_OUT_FIXTURE = DEFAULT_FIXTURE.with_name("prior_therapy_held_out_cases.json")
+SCOPE_FIXTURE = DEFAULT_FIXTURE.with_name("prior_therapy_scope_evaluation_cases.json")
 
 
 def _quote_matches(
@@ -49,7 +51,11 @@ def _quote_matches(
 
 
 def evaluate_input(
-    case: RetrievalCase, passages: Sequence[TherapyPassage], model: AssessmentModel
+    case: RetrievalCase,
+    passages: Sequence[TherapyPassage],
+    model: AssessmentModel,
+    *,
+    prompt: ExtractionPrompt = "baseline",
 ) -> dict[str, object]:
     """Score the assessment against the labels for the full profile."""
     started = perf_counter()
@@ -60,7 +66,7 @@ def evaluate_input(
     assessment = None
     error = None
     try:
-        extraction = extract_prior_therapy_evidence(evidence, model)
+        extraction = extract_prior_therapy_evidence(evidence, model, prompt=prompt)
         assessment = derive_prior_therapy_assessment(evidence, extraction)
     except (AssessmentResponseError, ModelRequestError) as failure:
         error = str(failure)
@@ -160,18 +166,27 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument(
         "--k", type=int, help=f"Fixed retrieval budget (default: {PASSAGE_BUDGET})"
     )
+    parser.add_argument(
+        "--compare-prompts",
+        action="store_true",
+        help="Compare extraction prompts on keyword top three",
+    )
     args = parser.parse_args(argv)
+    if args.compare_prompts and (args.bounded or args.k is not None):
+        parser.error("--compare-prompts uses a fixed top-three budget")
     if args.k is not None and (args.bounded or args.k < 1):
         parser.error("--k is a positive passage budget for the fixed comparison only")
 
     fixture: Path = args.fixture
     model: AssessmentModel
     if args.provider == "openai":
-        allowed_fixture = DEFAULT_FIXTURE if args.bounded else HELD_OUT_FIXTURE
-        if fixture.resolve() != allowed_fixture:
-            parser.error(
-                f"OpenAI requires the bundled {allowed_fixture.name} fixture for this mode"
-            )
+        allowed_fixtures: tuple[Path, ...] = (
+            (DEFAULT_FIXTURE,) if args.bounded else (HELD_OUT_FIXTURE,)
+        )
+        if args.compare_prompts:
+            allowed_fixtures = (HELD_OUT_FIXTURE, SCOPE_FIXTURE)
+        if fixture.resolve() not in allowed_fixtures:
+            parser.error("OpenAI requires a bundled synthetic fixture for this mode")
         if not args.model:
             parser.error("OpenAI requires an explicit --model")
         if not getenv("OPENAI_API_KEY"):
@@ -181,6 +196,32 @@ def main(argv: Sequence[str] | None = None) -> None:
         model = OllamaAssessmentModel(model=args.model or DEFAULT_OLLAMA_MODEL)
     model_name = args.model or DEFAULT_OLLAMA_MODEL
     cases = TypeAdapter(list[RetrievalCase]).validate_json(fixture.read_bytes())
+    if args.compare_prompts:
+        results = []
+        for case in cases:
+            passages = rank_prior_therapy_passages(case.passages, k=3)
+            results.append(
+                {
+                    "id": case.id,
+                    "baseline": evaluate_input(case, passages, model),
+                    "scoped": evaluate_input(case, passages, model, prompt="scoped"),
+                }
+            )
+        print(
+            json.dumps(
+                {
+                    "fixture": fixture.name,
+                    "provider": args.provider,
+                    "extraction_model": model_name,
+                    "retriever": "keyword",
+                    "k": 3,
+                    "cases": results,
+                },
+                indent=2,
+            )
+        )
+        return
+
     if args.bounded:
         print(
             json.dumps(

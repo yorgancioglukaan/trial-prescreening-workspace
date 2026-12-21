@@ -199,3 +199,34 @@ def test_hosted_fixed_comparison_rejects_custom_fixture() -> None:
         )
 
     assert error.value.code == 2
+
+
+def test_hosted_prompt_comparison_changes_only_system_instructions(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    complete = Mock(return_value='{"support_quote":null,"denial_quote":null}')
+    monkeypatch.setenv("OPENAI_API_KEY", "dummy-key")
+    monkeypatch.setattr(OpenAIAssessmentModel, "complete", complete)
+
+    evaluate_retrieval_assessment.main(
+        [
+            "--compare-prompts",
+            "--fixture",
+            str(evaluate_retrieval_assessment.SCOPE_FIXTURE),
+            "--provider",
+            "openai",
+            "--model",
+            "test-model",
+        ]
+    )
+
+    report = json.loads(capsys.readouterr().out)
+    assert len(report["cases"]) == 8
+    assert complete.call_count == 16
+    for baseline, scoped in zip(
+        complete.call_args_list[::2], complete.call_args_list[1::2], strict=True
+    ):
+        assert baseline.args == scoped.args
+        assert baseline.kwargs["response_schema"] == scoped.kwargs["response_schema"]
+        assert "require actual administration" not in baseline.kwargs["system"]
+        assert "require actual administration" in scoped.kwargs["system"]

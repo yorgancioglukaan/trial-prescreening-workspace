@@ -8,8 +8,10 @@ from http.client import HTTPException, HTTPSConnection
 from os import getenv
 from typing import Any, TypedDict
 
+from trial_prescreening.model import ModelRequestError
 
-class OpenAIError(RuntimeError):
+
+class OpenAIError(ModelRequestError):
     """OpenAI did not provide a usable structured response."""
 
 

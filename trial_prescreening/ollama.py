@@ -8,11 +8,13 @@ from http.client import HTTPConnection, HTTPException
 from math import isfinite
 from typing import Any
 
+from trial_prescreening.model import ModelRequestError
+
 DEFAULT_OLLAMA_MODEL = "qwen3:4b"
 DEFAULT_OLLAMA_EMBEDDING_MODEL = "embeddinggemma-biomed"
 
 
-class OllamaError(RuntimeError):
+class OllamaError(ModelRequestError):
     """Ollama could not provide a valid response."""
 
 

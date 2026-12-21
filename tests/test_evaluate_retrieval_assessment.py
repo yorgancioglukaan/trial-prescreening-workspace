@@ -1,8 +1,16 @@
 import json
+from unittest.mock import Mock
 
-from trial_prescreening.evaluate_retrieval_assessment import evaluate_input
+import pytest
+
+from trial_prescreening import evaluate_retrieval_assessment
+from trial_prescreening.evaluate_retrieval_assessment import (
+    evaluate_bounded_case,
+    evaluate_input,
+)
 from trial_prescreening.evaluate_therapy_retrieval import RetrievalCase
-from trial_prescreening.model import MockAssessmentModel
+from trial_prescreening.model import AssessmentModel, MockAssessmentModel
+from trial_prescreening.openai_model import OpenAIAssessmentModel
 from trial_prescreening.therapy_retrieval import TherapyPassage
 
 
@@ -55,3 +63,59 @@ def test_verbatim_distractor_does_not_count_as_correct_evidence() -> None:
     assert report["support_quote_matches"] is False
     assert report["denial_quote_matches"] is True
     assert report["label_matches"] is False
+
+
+def test_bounded_comparison_scores_all_three_modes_against_the_same_labels() -> None:
+    support = TherapyPassage(id="support", text="Received cisplatin.")
+    plan = TherapyPassage(id="plan", text="Carboplatin is planned.")
+    denial = TherapyPassage(id="denial", text="Never received platinum therapy.")
+    case = RetrievalCase(
+        id="conflict",
+        passages=[support, plan, denial],
+        expected_support_ids=[support.id],
+        expected_denial_ids=[denial.id],
+    )
+    one_sided = json.dumps({"support_quote": support.text, "denial_quote": None})
+    both = json.dumps({"support_quote": support.text, "denial_quote": denial.text})
+    model = Mock(spec=AssessmentModel)
+    model.complete.side_effect = [one_sided, both, one_sided, both]
+
+    report = evaluate_bounded_case(case, model)
+
+    for mode, ids, calls, matches in (
+        ("fixed_two", ["support", "plan"], 1, False),
+        ("fixed_three", ["support", "plan", "denial"], 1, True),
+        ("bounded", ["support", "plan", "denial"], 2, True),
+    ):
+        result = report[mode]
+        assert isinstance(result, dict)
+        assert result["passage_ids"] == ids
+        assert result["extraction_calls"] == calls
+        assert result["label_matches"] is matches
+        assert result["denial_quote_matches"] is matches
+
+
+def test_bounded_cli_sends_identical_inputs_to_both_providers(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    response = '{"support_quote":null,"denial_quote":null}'
+    local = Mock(return_value=response)
+    hosted = Mock(return_value=response)
+    monkeypatch.setattr(
+        evaluate_retrieval_assessment.OllamaAssessmentModel, "complete", local
+    )
+    monkeypatch.setattr(OpenAIAssessmentModel, "complete", hosted)
+    monkeypatch.setenv("OPENAI_API_KEY", "dummy-key")
+
+    evaluate_retrieval_assessment.main(["--bounded"])
+    local_report = json.loads(capsys.readouterr().out)
+    evaluate_retrieval_assessment.main(
+        ["--bounded", "--provider", "openai", "--model", "test-model"]
+    )
+    hosted_report = json.loads(capsys.readouterr().out)
+
+    assert local_report["provider"] == "ollama"
+    assert hosted_report["provider"] == "openai"
+    assert hosted_report["extraction_model"] == "test-model"
+    assert hosted.call_args_list == local.call_args_list
+    assert hosted.call_count == 19

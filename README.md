@@ -225,6 +225,26 @@ One local `qwen3:4b` run per prompt and profile produced:
 
 Every labeled passage reached the extractor. The revised prompt improved denial-field agreement, but missed supporting evidence in both regression conflict cases and returned `contradicted` for them. It still overgeneralized some narrow denials in the fresh cases. The rejected response failed verbatim citation validation and is included in the denominators. This run provides no evidence of an improvement in final assessments with the revised prompt.
 
+One hosted `gpt-4.1-mini` run per prompt and profile produced:
+
+| Profile set | Prompt | Correct support field | Correct denial field | Correct assessment | Rejected responses |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Regression | Baseline | 8/8 | 6/8 | 6/8 | 0 |
+| Regression | Revised | 8/8 | 6/8 | 6/8 | 0 |
+| Fresh | Baseline | 8/8 | 4/8 | 4/8 | 0 |
+| Fresh | Revised | 8/8 | 5/8 | 5/8 | 0 |
+
+The revised prompt stopped treating an unstarted future regimen as a denial of documented past treatment in one fresh case. Both prompts still overgeneralized denials limited to particular drugs or treatment periods, and both treated one cancelled order as denial of any prior platinum therapy. All 32 responses passed citation validation.
+
+The baseline prompt remains the default. To compare both prompts on the fresh profiles in one run:
+
+```sh
+uv run --locked python -m trial_prescreening.evaluate_retrieval_assessment \
+  --compare-prompts --fixture tests/fixtures/prior_therapy_scope_evaluation_cases.json
+```
+
+Use `prior_therapy_held_out_cases.json` for the regression profiles. To run either comparison with OpenAI, set `OPENAI_API_KEY` and append `--provider openai --model gpt-4.1-mini`. Each hosted comparison makes 16 extraction requests. Keyword ranking runs locally.
+
 ## Trial data
 
 The [fixture manifest](m0-fixtures.json) contains public study references and wholly synthetic test cases. To download the selected structured fields from ClinicalTrials.gov for local review, run:

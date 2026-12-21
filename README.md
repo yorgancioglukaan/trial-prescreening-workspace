@@ -97,6 +97,26 @@ The JSON report includes ranked passages and recall for support and denial separ
 
 At `k=2`, EmbeddingGemma retrieved the explicit denial in the conflict case. The keyword ranker placed a planned treatment passage above that denial. Both rankers placed a planned regimen discussion above the paraphrased treatment history at `k=1`. These counts describe the six synthetic profiles and measure retrieval alone.
 
+### Retrieval-to-assessment comparison
+
+With Ollama running and `qwen3:4b` and `embeddinggemma-biomed` installed, run:
+
+```sh
+uv run --locked python -m trial_prescreening.evaluate_retrieval_assessment
+```
+
+For each fictional profile, the same extractor and decision rules use all passages, the keyword top two, and the embedding top two. The report lists the supplied passage IDs, extracted quotes, findings, and final assessment for each run. A quote counts as correct if it appears in a supplied passage labeled for that side. A missing quote counts as correct when the full profile has no label for that side. All three runs are scored against the full profile labels.
+
+One local `qwen3:4b` run produced these results across six fictional profiles:
+
+| Passages supplied | Correct support field | Correct denial field | Correct assessment |
+| --- | ---: | ---: | ---: |
+| All passages | 5/6 | 5/6 | 5/6 |
+| Keyword top two | 5/6 | 4/6 | 4/6 |
+| EmbeddingGemma top two | 5/6 | 4/6 | 5/6 |
+
+EmbeddingGemma retained both passages in the conflict case, and the extractor returned both quotes, leading to the expected `unknown` assessment. In the planned-treatment case, the extractor treated a statement about missing history as a denial after embedding retrieval, producing `contradicted` where `unknown` was expected.
+
 ## Trial data
 
 The [fixture manifest](m0-fixtures.json) contains public study references and wholly synthetic test cases. To download the selected structured fields from ClinicalTrials.gov for local review, run:

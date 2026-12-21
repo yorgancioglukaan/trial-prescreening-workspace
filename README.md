@@ -210,6 +210,21 @@ To repeat the comparison with OpenAI, keep Ollama running for EmbeddingGemma, se
 
 In all three input modes, `gpt-4.1-mini` read a denial of one platinum drug and a denial limited to the current treatment course as denials of any prior platinum therapy. With all passages present, it also treated a cancelled order as evidence of administration, yielding `unknown` when the expected assessment was `contradicted`.
 
+### Evidence-scope prompt comparison
+
+The scope comparison uses the eight previously reviewed profiles as regression cases and eight new synthetic profiles in `tests/fixtures/prior_therapy_scope_evaluation_cases.json`. Both prompt versions receive the same keyword top-three passages in the same order. The evaluator scores quote fields against the hand-labeled passages and final assessments against the full-profile labels. The baseline prompt is from commit `8a5fedb`, and the revised prompt is from `30dc601`.
+
+One local `qwen3:4b` run per prompt and profile produced:
+
+| Profile set | Prompt | Correct support field | Correct denial field | Correct assessment | Rejected responses |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Regression | Baseline | 5/8 | 4/8 | 4/8 | 0 |
+| Regression | Revised | 4/8 | 7/8 | 3/8 | 0 |
+| Fresh | Baseline | 5/8 | 4/8 | 4/8 | 0 |
+| Fresh | Revised | 6/8 | 5/8 | 4/8 | 1 |
+
+Every labeled passage reached the extractor. The revised prompt improved denial-field agreement, but missed supporting evidence in both regression conflict cases and returned `contradicted` for them. It still overgeneralized some narrow denials in the fresh cases. The rejected response failed verbatim citation validation and is included in the denominators. This run provides no evidence of an improvement in final assessments with the revised prompt.
+
 ## Trial data
 
 The [fixture manifest](m0-fixtures.json) contains public study references and wholly synthetic test cases. To download the selected structured fields from ClinicalTrials.gov for local review, run:

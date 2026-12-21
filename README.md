@@ -75,6 +75,17 @@ Run the five fictional baseline cases with `uv run --locked python -m trial_pres
 
 Append `--workflow extract-then-decide` to evaluate evidence extraction followed by the fixed decision rules. The report records the extracted quotes and whether the presence of support and denial matches the expected case. Use `--fixture tests/fixtures/prior_therapy_workflow_cases.json` for the two additional workflow cases.
 
+### Optional hosted extraction comparison
+
+Set `OPENAI_API_KEY` in your local environment and use a model ID that supports Structured Outputs. The OpenAI run submits the five bundled synthetic baseline cases to the hosted API and incurs token usage. Keep the key out of the command and repository.
+
+```sh
+uv run --locked python -m trial_prescreening.evaluate_therapy --workflow extract-then-decide
+uv run --locked python -m trial_prescreening.evaluate_therapy --workflow extract-then-decide --provider openai --model YOUR_MODEL_ID
+```
+
+Both commands use the same excerpts, extraction prompt, citation checks, and decision rules. GitHub Actions runs mocked tests without credentials.
+
 ### Prior-therapy evidence retrieval comparison
 
 Run both retrievers on the same six labeled fictional profiles. The embedding run requires local Ollama and the `embeddinggemma-biomed` model (`ollama pull embeddinggemma-biomed`).

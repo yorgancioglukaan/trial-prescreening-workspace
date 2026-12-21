@@ -4,6 +4,7 @@ import json
 from argparse import ArgumentParser
 from collections.abc import Sequence
 from datetime import UTC, datetime
+from os import getenv
 from pathlib import Path
 from time import perf_counter
 from typing import Literal
@@ -17,6 +18,7 @@ from trial_prescreening.ollama import (
     OllamaAssessmentModel,
     OllamaError,
 )
+from trial_prescreening.openai_model import OpenAIAssessmentModel, OpenAIError
 from trial_prescreening.therapy_assessment import (
     AssessmentCitationError,
     AssessmentConsistencyError,
@@ -29,6 +31,9 @@ from trial_prescreening.therapy_assessment import (
 )
 
 Workflow = Literal["direct", "extract-then-decide"]
+DEFAULT_FIXTURE = (
+    Path(__file__).resolve().parents[1] / "tests/fixtures/prior_therapy_cases.json"
+)
 
 
 class EvaluationCase(BaseModel):
@@ -82,7 +87,7 @@ def evaluate_case(
         report.update(schema_valid=True, consistency_valid=False, error=str(error))
     except AssessmentResponseError as error:
         report.update(schema_valid=False, error=str(error))
-    except OllamaError as error:
+    except (OllamaError, OpenAIError) as error:
         report.update(error=str(error))
     else:
         report.update(
@@ -103,33 +108,59 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument(
         "--fixture",
         type=Path,
-        default=Path(__file__).resolve().parents[1]
-        / "tests/fixtures/prior_therapy_cases.json",
+        default=DEFAULT_FIXTURE,
         help="Path to a JSON file of fictional evaluation cases",
     )
+    parser.add_argument("--provider", choices=("ollama", "openai"), default="ollama")
     parser.add_argument(
         "--model",
-        default=DEFAULT_OLLAMA_MODEL,
-        help=f"Installed Ollama model tag (default: {DEFAULT_OLLAMA_MODEL})",
+        help=f"Model ID or Ollama tag (Ollama default: {DEFAULT_OLLAMA_MODEL})",
     )
     parser.add_argument(
         "--workflow", choices=("direct", "extract-then-decide"), default="direct"
     )
     args = parser.parse_args(argv)
     fixture: Path = args.fixture
-    cases = TypeAdapter(list[EvaluationCase]).validate_json(fixture.read_bytes())
-    model = OllamaAssessmentModel(model=args.model)
-    report = {
-        "run_at": datetime.now(UTC).isoformat(),
-        "model": model.model,
-        "workflow": args.workflow,
-        "fixture": fixture.name,
-        "generation": {
-            "temperature": model.temperature,
-            "num_predict": model.num_predict,
+    model: AssessmentModel
+    generation: dict[str, object]
+    if args.provider == "openai":
+        if args.workflow != "extract-then-decide":
+            parser.error("OpenAI requires --workflow extract-then-decide")
+        if fixture.resolve() != DEFAULT_FIXTURE:
+            parser.error(
+                "OpenAI currently uses only the bundled synthetic baseline fixture"
+            )
+        if not args.model:
+            parser.error("OpenAI requires an explicit --model")
+        if not getenv("OPENAI_API_KEY"):
+            parser.error("Set OPENAI_API_KEY to enable OpenAI extraction")
+        openai_model = OpenAIAssessmentModel(model=args.model)
+        model = openai_model
+        model_name = openai_model.model
+        generation = {
+            "max_output_tokens": openai_model.max_output_tokens,
+            "store": False,
+            "format": "json_schema",
+        }
+    else:
+        ollama_model = OllamaAssessmentModel(model=args.model or DEFAULT_OLLAMA_MODEL)
+        model = ollama_model
+        model_name = ollama_model.model
+        generation = {
+            "temperature": ollama_model.temperature,
+            "num_predict": ollama_model.num_predict,
             "think": False,
             "format": "json_schema",
-        },
+        }
+
+    cases = TypeAdapter(list[EvaluationCase]).validate_json(fixture.read_bytes())
+    report = {
+        "run_at": datetime.now(UTC).isoformat(),
+        "provider": args.provider,
+        "model": model_name,
+        "workflow": args.workflow,
+        "fixture": fixture.name,
+        "generation": generation,
         "cases": [evaluate_case(case, model, workflow=args.workflow) for case in cases],
     }
     print(json.dumps(report, indent=2))

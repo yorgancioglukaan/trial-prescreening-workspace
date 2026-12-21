@@ -100,6 +100,15 @@ def test_extract_prior_therapy_keeps_support_and_denial_separate(
     [
         ('{"assessment":"supported"}', "Invalid therapy evidence extraction"),
         ('{"support_quote":"Invented evidence","denial_quote":null}', "Profile quote"),
+        (
+            json.dumps(
+                {
+                    "support_quote": "The first IV nedaplatin dose was given before the course was stopped",
+                    "denial_quote": None,
+                }
+            ),
+            "Profile quote",
+        ),
     ],
 )
 def test_extract_prior_therapy_rejects_invalid_response(

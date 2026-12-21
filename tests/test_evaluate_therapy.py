@@ -85,3 +85,102 @@ def test_extraction_evaluation_reports_evidence_before_derived_label() -> None:
     assert report["label_matches"] is True
     assert report["findings_match"] is True
     assert report["consistency_valid"] is None
+
+
+def test_openai_evaluates_the_same_synthetic_passages_as_ollama(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    response = '{"support_quote":null,"denial_quote":null}'
+    ollama_complete = Mock(return_value=response)
+    openai_complete = Mock(return_value=response)
+    monkeypatch.setattr(OllamaAssessmentModel, "complete", ollama_complete)
+    monkeypatch.setattr(
+        evaluate_therapy.OpenAIAssessmentModel, "complete", openai_complete
+    )
+    monkeypatch.setenv("OPENAI_API_KEY", "dummy-key")
+
+    workflow = ["--workflow", "extract-then-decide"]
+    evaluate_therapy.main(workflow)
+    ollama_report = json.loads(capsys.readouterr().out)
+    evaluate_therapy.main([*workflow, "--provider", "openai", "--model", "test-model"])
+    openai_report = json.loads(capsys.readouterr().out)
+
+    assert openai_report["provider"] == "openai"
+    assert openai_report["model"] == "test-model"
+    assert openai_report["generation"]["store"] is False
+    assert [case["id"] for case in openai_report["cases"]] == [
+        case["id"] for case in ollama_report["cases"]
+    ]
+    assert openai_complete.call_args_list == ollama_complete.call_args_list
+    assert openai_complete.call_count == 5
+    assert all(case["usage"] is None for case in openai_report["cases"])
+    assert openai_report["usage"]["cases_with_usage"] == 0
+    assert openai_report["usage"]["input_tokens"] is None
+
+
+def test_openai_evaluation_aggregates_usage_even_when_output_is_invalid(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def fake_model(*, model: str, on_usage: object) -> Mock:
+        assert model == "test-model"
+        assert callable(on_usage)
+
+        def complete(*args: object, **kwargs: object) -> str:
+            on_usage(
+                {"input_tokens": 120, "cached_input_tokens": 20, "output_tokens": 18}
+            )
+            return "{}"
+
+        return Mock(model=model, max_output_tokens=512, complete=complete)
+
+    monkeypatch.setenv("OPENAI_API_KEY", "dummy-key")
+    monkeypatch.setattr(evaluate_therapy, "OpenAIAssessmentModel", fake_model)
+    evaluate_therapy.main(
+        [
+            "--provider",
+            "openai",
+            "--model",
+            "test-model",
+            "--workflow",
+            "extract-then-decide",
+        ]
+    )
+
+    report = json.loads(capsys.readouterr().out)
+    assert report["cases"][0]["schema_valid"] is False
+    assert report["cases"][0]["usage"]["output_tokens"] == 18
+    assert report["usage"] == {
+        "cases_with_usage": 5,
+        "input_tokens": 600,
+        "cached_input_tokens": 100,
+        "output_tokens": 90,
+    }
+
+
+@pytest.mark.parametrize(
+    ("options", "message"),
+    [
+        (["--workflow", "direct"], "requires --workflow extract-then-decide"),
+        (["--fixture", "custom.json"], "only the bundled synthetic baseline fixture"),
+        ([], "requires an explicit --model"),
+        (["--model", "test-model"], "Set OPENAI_API_KEY"),
+    ],
+)
+def test_openai_rejects_ineligible_runs_before_contacting_provider(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    options: list[str],
+    message: str,
+) -> None:
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    adapter = Mock()
+    monkeypatch.setattr(evaluate_therapy, "OpenAIAssessmentModel", adapter)
+
+    with pytest.raises(SystemExit) as error:
+        evaluate_therapy.main(
+            ["--provider", "openai", "--workflow", "extract-then-decide", *options]
+        )
+
+    assert error.value.code == 2
+    assert message in capsys.readouterr().err
+    adapter.assert_not_called()

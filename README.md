@@ -75,6 +75,29 @@ Run the five fictional baseline cases with `uv run --locked python -m trial_pres
 
 Append `--workflow extract-then-decide` to evaluate evidence extraction followed by the fixed decision rules. The report records the extracted quotes and whether the presence of support and denial matches the expected case. Use `--fixture tests/fixtures/prior_therapy_workflow_cases.json` for the two additional workflow cases.
 
+### Optional hosted extraction comparison
+
+Set `OPENAI_API_KEY` in your local environment and use a model ID that supports Structured Outputs. The OpenAI run submits the five bundled synthetic baseline cases to the hosted API and incurs token usage. Keep the key out of the command and repository.
+
+```sh
+uv run --locked python -m trial_prescreening.evaluate_therapy --workflow extract-then-decide
+uv run --locked python -m trial_prescreening.evaluate_therapy --workflow extract-then-decide --provider openai --model YOUR_MODEL_ID
+```
+
+Both commands use the same excerpts, extraction prompt, citation checks, and decision rules. GitHub Actions runs mocked tests without credentials.
+
+The hosted report records input, cached input, and output tokens for each case when the API supplies usage. Run totals include only cases with reported usage. To estimate cost, apply the selected model's input rate to input tokens minus cached input tokens, its cached input rate to the cached tokens, and its output rate to output tokens. [OpenAI API pricing](https://openai.com/api/pricing/)
+
+One run per model on the five bundled synthetic cases produced the following results:
+
+| Extractor | Correct assessments | Expected quote presence matched | Valid citations | Median case latency |
+| --- | ---: | ---: | ---: | ---: |
+| Ollama `qwen3:4b` | 4/5 | 4/5 | 5/5 | 0.91 s |
+| OpenAI `gpt-4o-mini` | 3/5 | 3/5 | 5/5 | 1.64 s |
+| OpenAI `gpt-4.1-mini` | 5/5 | 5/5 | 5/5 | 1.54 s |
+
+Each hosted run used 1,278 input tokens with zero cached. `gpt-4o-mini` used 113 output tokens and `gpt-4.1-mini` used 93. Qwen and `gpt-4o-mini` treated undocumented treatment as an explicit denial in the embedded-instruction case, and `gpt-4o-mini` made the same error on the unspecified-regimen case. `gpt-4.1-mini` correctly left both quote fields empty in those cases and the rubric returned `unknown`.
+
 ### Prior-therapy evidence retrieval comparison
 
 Run both retrievers on the same six labeled fictional profiles. The embedding run requires local Ollama and the `embeddinggemma-biomed` model (`ollama pull embeddinggemma-biomed`).

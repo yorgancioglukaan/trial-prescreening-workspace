@@ -37,6 +37,7 @@ DEFAULT_FIXTURE = (
     Path(__file__).resolve().parents[1]
     / "tests/fixtures/prior_therapy_retrieval_cases.json"
 )
+HELD_OUT_FIXTURE = DEFAULT_FIXTURE.with_name("prior_therapy_held_out_cases.json")
 
 
 def _quote_matches(
@@ -156,15 +157,21 @@ def main(argv: Sequence[str] | None = None) -> None:
         action="store_true",
         help="Compare bounded and fixed keyword retrieval workflows",
     )
+    parser.add_argument(
+        "--k", type=int, help=f"Fixed retrieval budget (default: {PASSAGE_BUDGET})"
+    )
     args = parser.parse_args(argv)
+    if args.k is not None and (args.bounded or args.k < 1):
+        parser.error("--k is a positive passage budget for the fixed comparison only")
 
     fixture: Path = args.fixture
     model: AssessmentModel
     if args.provider == "openai":
-        if not args.bounded:
-            parser.error("OpenAI requires --bounded")
-        if fixture.resolve() != DEFAULT_FIXTURE:
-            parser.error("OpenAI requires the bundled synthetic retrieval fixture")
+        allowed_fixture = DEFAULT_FIXTURE if args.bounded else HELD_OUT_FIXTURE
+        if fixture.resolve() != allowed_fixture:
+            parser.error(
+                f"OpenAI requires the bundled {allowed_fixture.name} fixture for this mode"
+            )
         if not args.model:
             parser.error("OpenAI requires an explicit --model")
         if not getenv("OPENAI_API_KEY"):
@@ -190,11 +197,12 @@ def main(argv: Sequence[str] | None = None) -> None:
         return
 
     embedder = OllamaEmbeddingModel()
+    k = args.k if args.k is not None else PASSAGE_BUDGET
     results = []
     for case in cases:
-        keyword = rank_prior_therapy_passages(case.passages, k=PASSAGE_BUDGET)
+        keyword = rank_prior_therapy_passages(case.passages, k=k)
         embedding = rank_prior_therapy_passages_by_embedding(
-            case.passages, embedder, k=PASSAGE_BUDGET
+            case.passages, embedder, k=k
         )
         results.append(
             {
@@ -208,9 +216,10 @@ def main(argv: Sequence[str] | None = None) -> None:
         json.dumps(
             {
                 "fixture": fixture.name,
+                "provider": args.provider,
                 "extraction_model": model_name,
                 "embedding_model": embedder.model,
-                "k": PASSAGE_BUDGET,
+                "k": k,
                 "cases": results,
             },
             indent=2,

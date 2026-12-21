@@ -1,12 +1,17 @@
 from pathlib import Path
 
+import pytest
 from pydantic import TypeAdapter
 
 from trial_prescreening.evaluate_therapy_retrieval import RetrievalCase
 
 
-def test_retrieval_fixtures_have_valid_passage_labels() -> None:
-    fixture = Path(__file__).parent / "fixtures" / "prior_therapy_retrieval_cases.json"
+@pytest.mark.parametrize(
+    "filename",
+    ["prior_therapy_retrieval_cases.json", "prior_therapy_held_out_cases.json"],
+)
+def test_retrieval_fixtures_have_valid_passage_labels(filename: str) -> None:
+    fixture = Path(__file__).parent / "fixtures" / filename
     cases = TypeAdapter(list[RetrievalCase]).validate_json(fixture.read_bytes())
 
     assert cases

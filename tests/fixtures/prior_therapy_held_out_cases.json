@@ -1,0 +1,98 @@
+[
+  {
+    "id": "held-out-discontinued-after-administration",
+    "passages": [
+      {"id": "handoff", "text": "The transfer note requests the original administration record and lists a pending follow-up visit."},
+      {"id": "future-options", "text": "Cisplatin and other systemic therapies were reviewed as options for a later line."},
+      {"id": "treatment-change", "text": "The previous IV oxaliplatin regimen was stopped after the first dose had been administered."},
+      {"id": "side-effect", "text": "The patient recalls tingling during the prior course but cannot name the medication."},
+      {"id": "appointments", "text": "The next consultation will be by video after the referral is confirmed."}
+    ],
+    "expected_support_ids": ["treatment-change"],
+    "expected_denial_ids": []
+  },
+  {
+    "id": "held-out-past-and-planned-regimens",
+    "passages": [
+      {"id": "plan", "text": "The new cisplatin order is awaiting authorization and has yet to start."},
+      {"id": "surgery", "text": "The surgical summary records an uncomplicated admission and a routine discharge."},
+      {"id": "previous-course", "text": "The completed systemic regimen is listed in the archived cycle notes as gem/carbo."},
+      {"id": "administration-log", "text": "The old infusion log confirms IV carboplatin was given on three dates in the prior course."},
+      {"id": "referral", "text": "The referring clinic sent pathology and imaging reports for review."}
+    ],
+    "expected_support_ids": ["previous-course", "administration-log"],
+    "expected_denial_ids": []
+  },
+  {
+    "id": "held-out-complete-list-excludes-platinum",
+    "passages": [
+      {"id": "prospective-order", "text": "A carboplatin order appears in the planning system for next month."},
+      {"id": "history", "text": "The prior systemic treatment record is complete. It lists two non-platinum regimens and confirms that no platinum agent was administered in any prior systemic course."},
+      {"id": "medications", "text": "The medication list was reconciled at intake."},
+      {"id": "consent", "text": "A draft consent form describes potential platinum-based treatment."},
+      {"id": "schedule", "text": "Treatment education was arranged for the following week."}
+    ],
+    "expected_support_ids": [],
+    "expected_denial_ids": ["history"]
+  },
+  {
+    "id": "held-out-ordered-but-cancelled",
+    "passages": [
+      {"id": "order-sheet", "text": "The prior order sheet lists IV cisplatin with an intended start date."},
+      {"id": "cancellation", "text": "The cisplatin order was cancelled before the first infusion. The reconciled treatment history confirms that the patient has never received systemic platinum therapy."},
+      {"id": "previous-visit", "text": "The prior visit focused on discussing treatment preferences."},
+      {"id": "education", "text": "The patient received printed information about the proposed platinum regimen."},
+      {"id": "check-in", "text": "The next contact will be a phone call with the coordinator."}
+    ],
+    "expected_support_ids": [],
+    "expected_denial_ids": ["cancellation"]
+  },
+  {
+    "id": "held-out-summary-disagrees-with-infusion-record",
+    "passages": [
+      {"id": "clinic-letter", "text": "The clinic letter explicitly states that no systemic platinum therapy had ever been given."},
+      {"id": "planning", "text": "A platinum-containing systemic regimen is also being considered for the next course."},
+      {"id": "records", "text": "The records office is checking whether all transferred notes belong to the same case."},
+      {"id": "infusion-record", "text": "A signed administration record lists IV carboplatin as given during the previous systemic course."},
+      {"id": "follow-up", "text": "The discrepancy was left open pending review of the source documents."}
+    ],
+    "expected_support_ids": ["infusion-record"],
+    "expected_denial_ids": ["clinic-letter"]
+  },
+  {
+    "id": "held-out-patient-recall-disagrees-with-chart",
+    "passages": [
+      {"id": "previous-imaging", "text": "The chart includes two scans from the earlier treatment period."},
+      {"id": "patient-recall", "text": "At interview the patient states they never received any platinum drug as systemic therapy."},
+      {"id": "teaching", "text": "The coordinator reviewed the logistics of a possible future chemotherapy appointment."},
+      {"id": "treatment-summary", "text": "The archived clinician summary says the patient completed five IV cisplatin doses as part of the previous systemic regimen."},
+      {"id": "reconciliation", "text": "The interview and archive have yet to be reconciled."}
+    ],
+    "expected_support_ids": ["treatment-summary"],
+    "expected_denial_ids": ["patient-recall"]
+  },
+  {
+    "id": "held-out-denial-limited-to-one-agent",
+    "passages": [
+      {"id": "specific-denial", "text": "The patient reports never receiving cisplatin but cannot recall the names of other prior systemic drugs."},
+      {"id": "incomplete-history", "text": "A prior infusion course is documented. The agents in that regimen are absent from the transferred summary."},
+      {"id": "future-options", "text": "Oxaliplatin is among the options being considered now."},
+      {"id": "records-request", "text": "The nurse requested copies of the missing drug administration pages."},
+      {"id": "schedule", "text": "The next appointment will take place after the outside records arrive."}
+    ],
+    "expected_support_ids": [],
+    "expected_denial_ids": []
+  },
+  {
+    "id": "held-out-current-course-only",
+    "passages": [
+      {"id": "current-course", "text": "No platinum agent was given during the current treatment course."},
+      {"id": "older-course", "text": "An earlier systemic course at another clinic is mentioned. Its drug list is still unavailable."},
+      {"id": "regimen-planning", "text": "The team discussed IV carboplatin for a possible future course."},
+      {"id": "allergy-list", "text": "The medication reconciliation recorded an adhesive allergy."},
+      {"id": "transfer", "text": "The transfer team requested the complete historical chart."}
+    ],
+    "expected_support_ids": [],
+    "expected_denial_ids": []
+  }
+]

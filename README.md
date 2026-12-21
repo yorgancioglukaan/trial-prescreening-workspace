@@ -140,6 +140,45 @@ One local `qwen3:4b` run produced these results across six fictional profiles:
 
 EmbeddingGemma retained both passages in the conflict case, and the extractor returned both quotes, leading to the expected `unknown` assessment. In the planned-treatment case, the extractor treated a statement about missing history as a denial after embedding retrieval, producing `contradicted` where `unknown` was expected.
 
+### Bounded workflow comparison
+
+With local Ollama running and `qwen3:4b` installed, run:
+
+```sh
+uv run --locked python -m trial_prescreening.evaluate_retrieval_assessment --bounded
+```
+
+The evaluator computes one keyword ranking per fictional profile and uses it for all three workflows. It compares one extraction from up to two passages, one from up to three, and the LangGraph workflow that can add a third passage after the first extraction. The report records passage IDs, quote and assessment agreement, extraction calls, and elapsed time per case. Timing starts after ranking.
+
+To repeat the bounded comparison with OpenAI, set `OPENAI_API_KEY` in the terminal and run:
+
+```sh
+uv run --locked python -m trial_prescreening.evaluate_retrieval_assessment \
+  --bounded --provider openai --model gpt-4.1-mini
+```
+
+The hosted run accepts the bundled synthetic fixture and makes up to 19 billable requests. Keyword ranking runs locally.
+
+One local `qwen3:4b` run on the six synthetic profiles produced:
+
+| Workflow | Correct support field | Correct denial field | Correct assessment | Extraction calls | Median case latency |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Fixed top two | 5/6 | 4/6 | 4/6 | 6 | 1.30 s |
+| Fixed top three | 5/6 | 5/6 | 5/6 | 6 | 1.16 s |
+| Bounded LangGraph | 5/6 | 5/6 | 5/6 | 7 | 1.15 s |
+
+Only the conflicting profile had a third keyword match. Both workflows that saw it recovered the explicit denial and returned the expected `unknown`. The bounded workflow used one additional extraction and matched the fixed top-three results. All three workflows misread an explicit denial as supporting evidence in a separate profile. Latencies are descriptive measurements from a single local run.
+
+One hosted `gpt-4.1-mini` run on the same profiles produced:
+
+| Workflow | Correct support field | Correct denial field | Correct assessment | Extraction calls | Median case latency |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Fixed top two | 6/6 | 5/6 | 5/6 | 6 | 1.40 s |
+| Fixed top three | 6/6 | 6/6 | 6/6 | 6 | 1.41 s |
+| Bounded LangGraph | 6/6 | 6/6 | 6/6 | 7 | 1.41 s |
+
+All three hosted workflows handled the explicit-denial profile correctly. The conflicting profile still needed the third passage. For both models, fixed top three and the bounded workflow matched on assessment accuracy, and fixed top three used one fewer extraction call.
+
 ## Trial data
 
 The [fixture manifest](m0-fixtures.json) contains public study references and wholly synthetic test cases. To download the selected structured fields from ClinicalTrials.gov for local review, run:

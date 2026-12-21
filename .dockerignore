@@ -8,3 +8,5 @@
 !trial_prescreening/
 !trial_prescreening/**
 **/__pycache__/
+**/.env
+**/.env.*

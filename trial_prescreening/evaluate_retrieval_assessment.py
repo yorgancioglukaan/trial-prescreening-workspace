@@ -205,6 +205,30 @@ def _score_input(
     return report
 
 
+def score_denial_review_policy(
+    baseline: dict[str, object], verified: dict[str, object]
+) -> dict[str, object]:
+    """Hold an extracted conflict for review when the verifier rejects its denial."""
+    actual = verified["actual_assessment"]
+    findings = baseline.get("findings")
+    review_required = (
+        actual == "supported"
+        and verified["denial_verified"] is False
+        and baseline["actual_assessment"] == "unknown"
+        and isinstance(findings, list)
+        and "conflicting_profile_evidence" in findings
+    )
+    if review_required:
+        actual = "unknown"
+    return {
+        "actual_assessment": actual,
+        "label_matches": actual == baseline["expected_assessment"]
+        if actual is not None
+        else None,
+        "review_required": review_required,
+    }
+
+
 def evaluate_bounded_case(
     case: RetrievalCase, model: AssessmentModel
 ) -> dict[str, object]:
@@ -301,8 +325,14 @@ def main(argv: Sequence[str] | None = None) -> None:
                 baseline, verified = _evaluate_input_pair(
                     case, passages, model, verify_denial=True
                 )
+                assert verified is not None
                 results.append(
-                    {"id": case.id, "baseline": baseline, "verified": verified}
+                    {
+                        "id": case.id,
+                        "baseline": baseline,
+                        "verified": verified,
+                        "review_policy": score_denial_review_policy(baseline, verified),
+                    }
                 )
             else:
                 results.append(

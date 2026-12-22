@@ -289,6 +289,19 @@ In one local `qwen3:4b` run, both workflows scored 5/8. Verification removed the
 
 In one hosted `gpt-4.1-mini` run on the same ordered passages, verification improved assessment accuracy from 4/8 to 7/8 and reduced false `contradicted` labels from two to zero. It rejected all four invalid denial quotes and one of four valid denial quotes. Rejecting that valid denial changed a correct conflict assessment from `unknown` to `supported`. Verification added eight calls with a median added latency of 0.81 seconds.
 
+### Review policy for rejected denials
+
+The denial-verification report includes a `review_policy` result. If extraction found both sides and rejecting the denial would change `unknown` to `supported`, the policy keeps `unknown` and flags the case for review. The report preserves the original quotes and verifier verdict. The policy adds no model calls.
+
+Replaying the six saved reports produced these results across 24 synthetic profiles per model:
+
+| Extractor | Baseline correct | Verification correct | Review policy correct | Flagged for review |
+| --- | ---: | ---: | ---: | ---: |
+| `qwen3:4b` | 13/24 | 11/24 | 15/24 | 7 |
+| `gpt-4.1-mini` | 14/24 | 23/24 | 21/24 | 4 |
+
+On the fresh OpenAI profiles, the policy kept one genuine conflict at `unknown` and also held two cases where verification correctly removed a narrow denial. The resulting accuracy was 6/8, compared with 7/8 for verification alone. This replay measures the trade-off on already reviewed fixtures.
+
 ## Trial data
 
 The [fixture manifest](m0-fixtures.json) contains public study references and wholly synthetic test cases. To download the selected structured fields from ClinicalTrials.gov for local review, run:

@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
@@ -309,3 +310,43 @@ def test_invalid_denial_verification_leaves_assessment_unset() -> None:
     assert report["denial_verified"] is None
     assert report["verification_calls"] == 1
     assert report["error"] == "Invalid denial verification response"
+
+
+def test_denial_comparison_uses_one_extraction_for_both_outcomes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    quote = "Never received cisplatin. Other prior drugs are undocumented."
+    fixture = tmp_path / "scope.json"
+    fixture.write_text(
+        json.dumps(
+            [
+                {
+                    "id": "limited-denial",
+                    "passages": [{"id": "history", "text": quote}],
+                    "expected_support_ids": [],
+                    "expected_denial_ids": [],
+                }
+            ]
+        ),
+        encoding="utf-8",
+    )
+    complete = Mock(
+        side_effect=[
+            json.dumps({"support_quote": None, "denial_quote": quote}),
+            '{"covers_prior_platinum_history":false}',
+        ]
+    )
+    monkeypatch.setattr(
+        evaluate_retrieval_assessment.OllamaAssessmentModel, "complete", complete
+    )
+
+    evaluate_retrieval_assessment.main(
+        ["--compare-denial-verification", "--fixture", str(fixture)]
+    )
+
+    case = json.loads(capsys.readouterr().out)["cases"][0]
+    assert case["baseline"]["actual_assessment"] == "contradicted"
+    assert case["verified"]["actual_assessment"] == "unknown"
+    assert case["baseline"]["passage_ids"] == case["verified"]["passage_ids"]
+    assert case["verified"]["verification_calls"] == 1
+    assert complete.call_count == 2

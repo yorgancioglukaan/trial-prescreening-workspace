@@ -8,6 +8,7 @@ from trial_prescreening import evaluate_retrieval_assessment
 from trial_prescreening.evaluate_retrieval_assessment import (
     evaluate_bounded_case,
     evaluate_input,
+    score_denial_review_policy,
 )
 from trial_prescreening.evaluate_therapy_retrieval import RetrievalCase
 from trial_prescreening.model import AssessmentModel, MockAssessmentModel
@@ -350,3 +351,39 @@ def test_denial_comparison_uses_one_extraction_for_both_outcomes(
     assert case["baseline"]["passage_ids"] == case["verified"]["passage_ids"]
     assert case["verified"]["verification_calls"] == 1
     assert complete.call_count == 2
+
+
+@pytest.mark.parametrize(
+    ("assessment", "verdict", "findings", "expected", "review_required"),
+    [
+        ("supported", False, ["conflicting_profile_evidence"], "unknown", True),
+        ("supported", False, ["missing_prior_therapy_details"], "supported", False),
+        ("unknown", True, ["conflicting_profile_evidence"], "unknown", False),
+        (None, None, ["conflicting_profile_evidence"], None, False),
+    ],
+)
+def test_review_policy_holds_only_rejected_conflicts_that_become_supported(
+    assessment: str | None,
+    verdict: bool | None,
+    findings: list[str],
+    expected: str | None,
+    review_required: bool,
+) -> None:
+    baseline: dict[str, object] = {
+        "actual_assessment": "unknown",
+        "expected_assessment": "unknown",
+        "findings": findings,
+    }
+    verified: dict[str, object] = {
+        "actual_assessment": assessment,
+        "denial_verified": verdict,
+    }
+
+    report = score_denial_review_policy(baseline, verified)
+
+    assert report["actual_assessment"] == expected
+    assert report["review_required"] is review_required
+    assert report["label_matches"] == (
+        expected == "unknown" if expected is not None else None
+    )
+    assert verified["actual_assessment"] == assessment

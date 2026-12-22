@@ -40,6 +40,9 @@ DEFAULT_FIXTURE = (
 )
 HELD_OUT_FIXTURE = DEFAULT_FIXTURE.with_name("prior_therapy_held_out_cases.json")
 SCOPE_FIXTURE = DEFAULT_FIXTURE.with_name("prior_therapy_scope_evaluation_cases.json")
+DENIAL_VERIFICATION_FIXTURE = DEFAULT_FIXTURE.with_name(
+    "prior_therapy_denial_verification_cases.json"
+)
 
 
 class _DenialVerification(BaseModel):
@@ -277,6 +280,8 @@ def main(argv: Sequence[str] | None = None) -> None:
         )
         if args.compare_prompts or args.compare_denial_verification:
             allowed_fixtures = (HELD_OUT_FIXTURE, SCOPE_FIXTURE)
+        if args.compare_denial_verification:
+            allowed_fixtures += (DENIAL_VERIFICATION_FIXTURE,)
         if fixture.resolve() not in allowed_fixtures:
             parser.error("OpenAI requires a bundled synthetic fixture for this mode")
         if not args.model:

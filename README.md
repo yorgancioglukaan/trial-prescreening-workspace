@@ -275,6 +275,20 @@ With `OPENAI_API_KEY` set, append `--provider openai --model gpt-4.1-mini` to th
 
 The hosted verifier preserved all seven valid denial quotes, including denials in conflicting histories. It also removed a false denial based on an unstarted treatment plan, allowing the existing support quote to yield `supported`. Median added latency was 0.87 seconds on the prior held-out profiles and 0.82 seconds on the scope evaluation profiles that triggered verification. These are single-run results on previously reviewed synthetic fixtures.
 
+The fresh denial-verification suite contains eight fictional profiles with two supported cases, two explicit denials, two conflicts, and two cases with incomplete history. To evaluate it with the same paired workflow:
+
+```sh
+uv run --locked python -m trial_prescreening.evaluate_retrieval_assessment \
+  --compare-denial-verification \
+  --fixture tests/fixtures/prior_therapy_denial_verification_cases.json
+```
+
+Append `--provider openai --model gpt-4.1-mini` for the optional hosted run on this bundled suite. It makes eight extraction requests and at most eight verification requests.
+
+In one local `qwen3:4b` run, both workflows scored 5/8. Verification removed the one false `contradicted` label, rejected three of four invalid denial quotes, and discarded one of three valid denial quotes. It added seven calls.
+
+In one hosted `gpt-4.1-mini` run on the same ordered passages, verification improved assessment accuracy from 4/8 to 7/8 and reduced false `contradicted` labels from two to zero. It rejected all four invalid denial quotes and one of four valid denial quotes. Rejecting that valid denial changed a correct conflict assessment from `unknown` to `supported`. Verification added eight calls with a median added latency of 0.81 seconds.
+
 ## Trial data
 
 The [fixture manifest](m0-fixtures.json) contains public study references and wholly synthetic test cases. To download the selected structured fields from ClinicalTrials.gov for local review, run:

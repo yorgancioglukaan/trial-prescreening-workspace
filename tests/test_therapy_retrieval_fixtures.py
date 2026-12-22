@@ -12,6 +12,7 @@ from trial_prescreening.evaluate_therapy_retrieval import RetrievalCase
         "prior_therapy_retrieval_cases.json",
         "prior_therapy_held_out_cases.json",
         "prior_therapy_scope_evaluation_cases.json",
+        "prior_therapy_denial_verification_cases.json",
     ],
 )
 def test_retrieval_fixtures_have_valid_passage_labels(filename: str) -> None:

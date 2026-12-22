@@ -314,6 +314,16 @@ docker run --rm -p 127.0.0.1:8001:8000 trial-prescreening-azure-demo:local \
 
 Open [the local API docs](http://127.0.0.1:8001/docs) to list and open the three fictional cases. Each shows an age assessment and its findings. The demo also exposes `/health`. It uses bundled synthetic data and needs no database, registry connection, or model credentials. Press Ctrl+C to stop it.
 
+The demo allows 60 requests per rolling minute per process and responds with HTTP 429 and `Retry-After` above that limit. `/health` is exempt when running locally without a daily counter. The Azure demo is designed for one replica and one worker.
+
+For the public deployment, configure `DEMO_QUOTA_TABLE_ENDPOINT` with the HTTPS Table service endpoint of an Azure Storage account and create the `DemoQuota` table. Give the app's managed identity the Storage Table Data Contributor role scoped to that table. For a user-assigned identity, also set `AZURE_CLIENT_ID` to its client ID. The public configuration shares a quota of 1,000 requests per rolling 24 hours across all visitors and stores timestamps in Azure Table Storage so scale-to-zero and restarts preserve the count. HTTP requests, including `/health`, use quota in this configuration. Use TCP probes on port 8000 so platform health checks leave the daily allowance available to visitors. If the quota store is unavailable, the API returns HTTP 503.
+
+### Azure budget stop
+
+Scope a $10 monthly Cost Management budget to the demo resource group and attach an Azure Monitor action group to an actual-cost alert at 100%. Configure the action group to invoke the [stop runbook](deploy/azure/stop-demo.ps1) in an Azure Automation account. Set its `DemoContainerAppResourceId` variable to the demo app's resource ID. Enable the Automation account's managed identity and grant it `Microsoft.App/containerApps/stop/action` on the demo app alone. Configure the runbook runtime with `Az.Accounts`. Test the action group while ingress is closed, verify the app stops, and restart it before enabling public ingress.
+
+The rolling quota limits requests served by the API. Requests rejected by the app still reach Azure and can contribute to usage. Budget alerts use delayed cost data, and the stop action leaves the registry and storage account in place. [Azure budget automation](https://learn.microsoft.com/en-us/azure/cost-management-billing/manage/cost-management-budget-scenario)
+
 ## Trial data
 
 The [fixture manifest](m0-fixtures.json) contains public study references and wholly synthetic test cases. To download the selected structured fields from ClinicalTrials.gov for local review, run:

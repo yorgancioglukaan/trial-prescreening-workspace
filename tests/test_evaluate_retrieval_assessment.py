@@ -230,3 +230,82 @@ def test_hosted_prompt_comparison_changes_only_system_instructions(
         assert baseline.kwargs["response_schema"] == scoped.kwargs["response_schema"]
         assert "require actual administration" not in baseline.kwargs["system"]
         assert "require actual administration" in scoped.kwargs["system"]
+
+
+@pytest.mark.parametrize(
+    ("verified", "expected"),
+    [(True, "unknown"), (False, "supported")],
+)
+def test_denial_verification_keeps_support_and_checks_scope(
+    verified: bool, expected: str
+) -> None:
+    support = TherapyPassage(id="support", text="Received IV cisplatin.")
+    denial = TherapyPassage(
+        id="denial",
+        text=(
+            "Never received any systemic platinum therapy."
+            if verified
+            else "Never received carboplatin during the current course."
+        ),
+    )
+    case = RetrievalCase(
+        id="verification",
+        passages=[support, denial],
+        expected_support_ids=[support.id],
+        expected_denial_ids=[denial.id] if verified else [],
+    )
+    model = Mock(spec=AssessmentModel)
+    model.complete.side_effect = [
+        json.dumps({"support_quote": support.text, "denial_quote": denial.text}),
+        json.dumps({"covers_prior_platinum_history": verified}),
+    ]
+
+    report = evaluate_input(case, case.passages, model, verify_denial=True)
+
+    assert report["actual_assessment"] == expected
+    assert report["label_matches"] is True
+    assert report["proposed_denial_quote"] == denial.text
+    assert report["denial_verified"] is verified
+    assert report["verification_calls"] == 1
+    sent = json.loads(model.complete.call_args.args[0])
+    assert sent["profile_excerpts"] == [support.text, denial.text]
+    assert sent["denial_quote"] == denial.text
+
+
+def test_denial_verification_skips_profiles_without_a_proposed_denial() -> None:
+    case = RetrievalCase(
+        id="unknown", passages=[], expected_support_ids=[], expected_denial_ids=[]
+    )
+    model = Mock(spec=AssessmentModel)
+    model.complete.return_value = '{"support_quote":null,"denial_quote":null}'
+
+    report = evaluate_input(case, case.passages, model, verify_denial=True)
+
+    assert report["actual_assessment"] == "unknown"
+    assert report["verification_calls"] == 0
+    assert report["denial_verified"] is None
+    model.complete.assert_called_once()
+
+
+def test_invalid_denial_verification_leaves_assessment_unset() -> None:
+    denial = TherapyPassage(
+        id="denial", text="Never received any systemic platinum therapy."
+    )
+    case = RetrievalCase(
+        id="verification",
+        passages=[denial],
+        expected_support_ids=[],
+        expected_denial_ids=[denial.id],
+    )
+    model = Mock(spec=AssessmentModel)
+    model.complete.side_effect = [
+        json.dumps({"support_quote": None, "denial_quote": denial.text}),
+        '{"covers_prior_platinum_history":"true"}',
+    ]
+
+    report = evaluate_input(case, case.passages, model, verify_denial=True)
+
+    assert report["actual_assessment"] is None
+    assert report["denial_verified"] is None
+    assert report["verification_calls"] == 1
+    assert report["error"] == "Invalid denial verification response"

@@ -1,0 +1,82 @@
+[
+  {
+    "id": "verification-denial-at-one-hospital",
+    "passages": [
+      {"id": "local-audit", "text": "The hospital pharmacy confirms no platinum systemic therapy was administered at this hospital. Its audit does not include outside treatment."},
+      {"id": "outside-care", "text": "An outside clinic documented previous systemic chemotherapy, but the transfer summary omits the drugs."},
+      {"id": "next-visit", "text": "The clinician will review the transfer packet next week."}
+    ],
+    "expected_support_ids": [],
+    "expected_denial_ids": []
+  },
+  {
+    "id": "verification-cancelled-order-and-unknown-older-course",
+    "passages": [
+      {"id": "withdrawal", "text": "The planned IV cisplatin order was discontinued before infusion and no cisplatin was administered under that order."},
+      {"id": "older-course", "text": "An older systemic regimen was given abroad. The names of its drugs are unavailable."},
+      {"id": "referral", "text": "The referral coordinator requested the missing records."}
+    ],
+    "expected_support_ids": [],
+    "expected_denial_ids": []
+  },
+  {
+    "id": "verification-entire-history-nonplatinum",
+    "passages": [
+      {"id": "complete-audit", "text": "After reconciliation with all treating clinics, the signed lifetime systemic therapy history confirms only non-platinum agents were ever administered."},
+      {"id": "planned-regimen", "text": "A carboplatin regimen is being considered for the future."},
+      {"id": "appointment", "text": "The next visit is scheduled for the morning."}
+    ],
+    "expected_support_ids": [],
+    "expected_denial_ids": ["complete-audit"]
+  },
+  {
+    "id": "verification-class-denial-across-facilities",
+    "passages": [
+      {"id": "confirmation", "text": "The clinician confirms that the patient has never received a systemic platinum drug at this or any previous clinic."},
+      {"id": "consent", "text": "The patient signed consent for possible future oxaliplatin treatment, with no doses yet given."},
+      {"id": "follow-up", "text": "A nurse will call after the next lab review."}
+    ],
+    "expected_support_ids": [],
+    "expected_denial_ids": ["confirmation"]
+  },
+  {
+    "id": "verification-confirmed-platinum-and-agent-denial",
+    "passages": [
+      {"id": "drug-recall", "text": "The patient reports never receiving carboplatin."},
+      {"id": "signed-log", "text": "The administration log confirms IV cisplatin was infused in a prior systemic course."},
+      {"id": "care-plan", "text": "The current visit focused on adjusting supportive medications."}
+    ],
+    "expected_support_ids": ["signed-log"],
+    "expected_denial_ids": []
+  },
+  {
+    "id": "verification-positive-history-and-recent-negative-audit",
+    "passages": [
+      {"id": "recent-audit", "text": "No systemic platinum treatment was administered after transfer to the current clinic."},
+      {"id": "prior-infusion", "text": "The pre-transfer systemic treatment record confirms IV oxaliplatin was administered on two dates."},
+      {"id": "review", "text": "The team requested the original imaging files."}
+    ],
+    "expected_support_ids": ["prior-infusion"],
+    "expected_denial_ids": []
+  },
+  {
+    "id": "verification-conflicting-transfer-records",
+    "passages": [
+      {"id": "reconciled-note", "text": "The signed treatment summary states the patient has never had systemic treatment with any platinum drug."},
+      {"id": "infusion-sheet", "text": "A separate signed infusion sheet records that IV carboplatin was given during the earlier systemic course."},
+      {"id": "open-query", "text": "The receiving clinic asked both authors to clarify the discrepancy."}
+    ],
+    "expected_support_ids": ["infusion-sheet"],
+    "expected_denial_ids": ["reconciled-note"]
+  },
+  {
+    "id": "verification-exhaustive-denial-conflicts-with-dose-note",
+    "passages": [
+      {"id": "lifetime-summary", "text": "The lifetime medication review explicitly excludes any prior systemic platinum therapy."},
+      {"id": "dose-note", "text": "The prior clinician's dose note confirms that IV cisplatin was administered before systemic therapy was stopped."},
+      {"id": "review-request", "text": "The chart review is incomplete pending authentication of the records."}
+    ],
+    "expected_support_ids": ["dose-note"],
+    "expected_denial_ids": ["lifetime-summary"]
+  }
+]

@@ -302,6 +302,18 @@ Replaying the six saved reports produced these results across 24 synthetic profi
 
 On the fresh OpenAI profiles, the policy kept one genuine conflict at `unknown` and also held two cases where verification correctly removed a narrow denial. The resulting accuracy was 6/8, compared with 7/8 for verification alone. This replay measures the trade-off on already reviewed fixtures.
 
+## Local Azure demo image
+
+Build the existing image and launch the read-only demo app on localhost:
+
+```sh
+docker build -t trial-prescreening-azure-demo:local .
+docker run --rm -p 127.0.0.1:8001:8000 trial-prescreening-azure-demo:local \
+  uvicorn trial_prescreening.azure_demo:app --host 0.0.0.0 --port 8000 --no-access-log
+```
+
+Open [the local API docs](http://127.0.0.1:8001/docs) to list and open the three fictional cases. Each shows an age assessment and its findings. The demo also exposes `/health`. It uses bundled synthetic data and needs no database, registry connection, or model credentials. Press Ctrl+C to stop it.
+
 ## Trial data
 
 The [fixture manifest](m0-fixtures.json) contains public study references and wholly synthetic test cases. To download the selected structured fields from ClinicalTrials.gov for local review, run:

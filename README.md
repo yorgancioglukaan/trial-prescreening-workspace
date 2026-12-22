@@ -2,6 +2,10 @@
 
 A research and learning project for exploring public clinical trial records with fictional profiles. The prototype searches for recruiting studies on ClinicalTrials.gov and assesses their structured age bounds. Use fictional profiles only. The project is for research and education and should never be used for clinical or enrollment decisions.
 
+## Try the hosted demo
+
+Open the [interactive Azure demo](https://trial-demo-staging.proudsea-ae101192.northeurope.azurecontainerapps.io/docs) and try **GET /demo/cases** to see three predefined fictional cases and their age assessments. The first request may take a few seconds while the app starts.
+
 ## Run the local stack
 
 With Docker and Docker Compose running, start the stack from the repository root.

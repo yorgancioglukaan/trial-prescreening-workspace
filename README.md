@@ -287,6 +287,8 @@ Append `--provider openai --model gpt-4.1-mini` for the optional hosted run on t
 
 In one local `qwen3:4b` run, both workflows scored 5/8. Verification removed the one false `contradicted` label, rejected three of four invalid denial quotes, and discarded one of three valid denial quotes. It added seven calls.
 
+In one hosted `gpt-4.1-mini` run on the same ordered passages, verification improved assessment accuracy from 4/8 to 7/8 and reduced false `contradicted` labels from two to zero. It rejected all four invalid denial quotes and one of four valid denial quotes. Rejecting that valid denial changed a correct conflict assessment from `unknown` to `supported`. Verification added eight calls with a median added latency of 0.81 seconds.
+
 ## Trial data
 
 The [fixture manifest](m0-fixtures.json) contains public study references and wholly synthetic test cases. To download the selected structured fields from ClinicalTrials.gov for local review, run:

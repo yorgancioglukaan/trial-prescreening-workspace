@@ -245,6 +245,36 @@ uv run --locked python -m trial_prescreening.evaluate_retrieval_assessment \
 
 Use `prior_therapy_held_out_cases.json` for the regression profiles. To run either comparison with OpenAI, set `OPENAI_API_KEY` and append `--provider openai --model gpt-4.1-mini`. Each hosted comparison makes 16 extraction requests. Keyword ranking runs locally.
 
+### Denial-verification comparison
+
+Compare the baseline and verified assessments from one shared extraction per profile. The verifier makes one additional call only when the extractor proposes a denial quote. Both assessments use the same keyword top-three passages.
+
+```sh
+for suite in held_out scope_evaluation; do
+  uv run --locked python -m trial_prescreening.evaluate_retrieval_assessment \
+    --compare-denial-verification \
+    --fixture "tests/fixtures/prior_therapy_${suite}_cases.json"
+done
+```
+
+One local `qwen3:4b` run produced:
+
+| Profile set | Correct assessments, baseline → verified | False contradicted labels, baseline → verified | Invalid denial quotes rejected | Valid denial quotes rejected | Extra calls |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Prior held-out profiles | 4/8 → 4/8 | 2 → 0 | 3/3 | 1/2 | 5 |
+| Scope evaluation profiles | 4/8 → 2/8 | 2 → 1 | 3/4 | 2/2 | 6 |
+
+Denial quote validity here means the proposed verbatim quote came from a passage labeled as denial. The median added latency was about 0.90 seconds on profiles that called the verifier. Rejecting valid denials turned two correct conflict assessments into `supported`. The verifier remains opt-in for evaluation.
+
+With `OPENAI_API_KEY` set, append `--provider openai --model gpt-4.1-mini` to the command inside the loop. One hosted run on the same fixtures produced:
+
+| Profile set | Correct assessments, baseline → verified | False contradicted labels, baseline → verified | Invalid denial quotes rejected | Valid denial quotes rejected | Extra calls |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Prior held-out profiles | 6/8 → 8/8 | 2 → 0 | 2/2 | 0/4 | 6 |
+| Scope evaluation profiles | 4/8 → 8/8 | 3 → 0 | 4/4 | 0/3 | 7 |
+
+The hosted verifier preserved all seven valid denial quotes, including denials in conflicting histories. It also removed a false denial based on an unstarted treatment plan, allowing the existing support quote to yield `supported`. Median added latency was 0.87 seconds on the prior held-out profiles and 0.82 seconds on the scope evaluation profiles that triggered verification. These are single-run results on previously reviewed synthetic fixtures.
+
 ## Trial data
 
 The [fixture manifest](m0-fixtures.json) contains public study references and wholly synthetic test cases. To download the selected structured fields from ClinicalTrials.gov for local review, run:

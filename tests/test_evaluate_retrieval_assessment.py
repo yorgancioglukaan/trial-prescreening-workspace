@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
@@ -230,3 +231,122 @@ def test_hosted_prompt_comparison_changes_only_system_instructions(
         assert baseline.kwargs["response_schema"] == scoped.kwargs["response_schema"]
         assert "require actual administration" not in baseline.kwargs["system"]
         assert "require actual administration" in scoped.kwargs["system"]
+
+
+@pytest.mark.parametrize(
+    ("verified", "expected"),
+    [(True, "unknown"), (False, "supported")],
+)
+def test_denial_verification_keeps_support_and_checks_scope(
+    verified: bool, expected: str
+) -> None:
+    support = TherapyPassage(id="support", text="Received IV cisplatin.")
+    denial = TherapyPassage(
+        id="denial",
+        text=(
+            "Never received any systemic platinum therapy."
+            if verified
+            else "Never received carboplatin during the current course."
+        ),
+    )
+    case = RetrievalCase(
+        id="verification",
+        passages=[support, denial],
+        expected_support_ids=[support.id],
+        expected_denial_ids=[denial.id] if verified else [],
+    )
+    model = Mock(spec=AssessmentModel)
+    model.complete.side_effect = [
+        json.dumps({"support_quote": support.text, "denial_quote": denial.text}),
+        json.dumps({"covers_prior_platinum_history": verified}),
+    ]
+
+    report = evaluate_input(case, case.passages, model, verify_denial=True)
+
+    assert report["actual_assessment"] == expected
+    assert report["label_matches"] is True
+    assert report["proposed_denial_quote"] == denial.text
+    assert report["denial_verified"] is verified
+    assert report["verification_calls"] == 1
+    sent = json.loads(model.complete.call_args.args[0])
+    assert sent["profile_excerpts"] == [support.text, denial.text]
+    assert sent["denial_quote"] == denial.text
+
+
+def test_denial_verification_skips_profiles_without_a_proposed_denial() -> None:
+    case = RetrievalCase(
+        id="unknown", passages=[], expected_support_ids=[], expected_denial_ids=[]
+    )
+    model = Mock(spec=AssessmentModel)
+    model.complete.return_value = '{"support_quote":null,"denial_quote":null}'
+
+    report = evaluate_input(case, case.passages, model, verify_denial=True)
+
+    assert report["actual_assessment"] == "unknown"
+    assert report["verification_calls"] == 0
+    assert report["denial_verified"] is None
+    model.complete.assert_called_once()
+
+
+def test_invalid_denial_verification_leaves_assessment_unset() -> None:
+    denial = TherapyPassage(
+        id="denial", text="Never received any systemic platinum therapy."
+    )
+    case = RetrievalCase(
+        id="verification",
+        passages=[denial],
+        expected_support_ids=[],
+        expected_denial_ids=[denial.id],
+    )
+    model = Mock(spec=AssessmentModel)
+    model.complete.side_effect = [
+        json.dumps({"support_quote": None, "denial_quote": denial.text}),
+        '{"covers_prior_platinum_history":"true"}',
+    ]
+
+    report = evaluate_input(case, case.passages, model, verify_denial=True)
+
+    assert report["actual_assessment"] is None
+    assert report["denial_verified"] is None
+    assert report["verification_calls"] == 1
+    assert report["error"] == "Invalid denial verification response"
+
+
+def test_denial_comparison_uses_one_extraction_for_both_outcomes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    quote = "Never received cisplatin. Other prior drugs are undocumented."
+    fixture = tmp_path / "scope.json"
+    fixture.write_text(
+        json.dumps(
+            [
+                {
+                    "id": "limited-denial",
+                    "passages": [{"id": "history", "text": quote}],
+                    "expected_support_ids": [],
+                    "expected_denial_ids": [],
+                }
+            ]
+        ),
+        encoding="utf-8",
+    )
+    complete = Mock(
+        side_effect=[
+            json.dumps({"support_quote": None, "denial_quote": quote}),
+            '{"covers_prior_platinum_history":false}',
+        ]
+    )
+    monkeypatch.setattr(
+        evaluate_retrieval_assessment.OllamaAssessmentModel, "complete", complete
+    )
+
+    evaluate_retrieval_assessment.main(
+        ["--compare-denial-verification", "--fixture", str(fixture)]
+    )
+
+    case = json.loads(capsys.readouterr().out)["cases"][0]
+    assert case["baseline"]["actual_assessment"] == "contradicted"
+    assert case["verified"]["actual_assessment"] == "unknown"
+    assert case["baseline"]["passage_ids"] == case["verified"]["passage_ids"]
+    assert case["verified"]["verification_calls"] == 1
+    assert complete.call_count == 2

@@ -9,6 +9,29 @@ from trial_prescreening.ollama import OllamaAssessmentModel, OllamaError
 from trial_prescreening.therapy_review import SYNTHETIC_THERAPY_CASES
 
 
+def test_review_returns_supported_evidence_without_a_verifier_call(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    (passage,) = SYNTHETIC_THERAPY_CASES["documented-treatment"]
+    complete = Mock(
+        return_value=json.dumps({"support_quote": passage.text, "denial_quote": None})
+    )
+    monkeypatch.setattr(OllamaAssessmentModel, "complete", complete)
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+
+    with TestClient(app) as client:
+        response = client.post("/demo/therapy/cases/documented-treatment/review")
+
+    assert response.status_code == 200
+    review = response.json()
+    assert review["passages"] == [passage.model_dump()]
+    assert review["extraction"] == {"support_quote": passage.text, "denial_quote": None}
+    assert review["denial_verified"] is None
+    assert review["assessment"] == "supported"
+    assert review["review_required"] is False
+    complete.assert_called_once()
+
+
 def test_review_keeps_a_disputed_denial_visible(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

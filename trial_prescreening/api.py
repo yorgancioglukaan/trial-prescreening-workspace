@@ -7,13 +7,15 @@ from datetime import datetime
 from json import JSONDecodeError
 from logging import getLogger
 from os import getenv
+from pathlib import Path
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from sqlalchemy import create_engine
 from sqlalchemy.exc import SQLAlchemyError
@@ -94,6 +96,15 @@ app = FastAPI(
     lifespan=lifespan,
     responses={500: {"model": ErrorResponse}},
 )
+_WORKSPACE_DIR = Path(__file__).with_name("workspace")
+app.mount(
+    "/workspace-assets", StaticFiles(directory=_WORKSPACE_DIR), name="workspace-assets"
+)
+
+
+@app.get("/workspace", include_in_schema=False)
+def workspace_page() -> FileResponse:
+    return FileResponse(_WORKSPACE_DIR / "index.html")
 
 
 def _error_response(

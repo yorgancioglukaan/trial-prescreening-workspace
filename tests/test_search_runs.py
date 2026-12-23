@@ -1,4 +1,3 @@
-from os import getenv
 from unittest.mock import Mock
 from uuid import uuid4
 
@@ -10,14 +9,6 @@ from sqlalchemy import create_engine, text
 from trial_prescreening import clinicaltrials
 from trial_prescreening.api import app
 from trial_prescreening.search_runs import get_search_run, save_search_run
-
-
-@pytest.fixture
-def database_url() -> str:
-    url = getenv("TEST_DATABASE_URL")
-    if not url:
-        pytest.skip("Set TEST_DATABASE_URL to a migrated test PostgreSQL database")
-    return url
 
 
 def test_search_run_round_trip_in_postgresql(database_url: str) -> None:

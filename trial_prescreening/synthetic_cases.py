@@ -1,0 +1,82 @@
+"""Persist fictional cases and their versioned profiles in PostgreSQL."""
+
+from dataclasses import dataclass
+from datetime import datetime
+from uuid import UUID, uuid4
+
+from sqlalchemy import (
+    DateTime,
+    Engine,
+    Integer,
+    String,
+    Uuid,
+    column,
+    insert,
+    select,
+    table,
+)
+
+from trial_prescreening.age_assessment import validate_profile_age
+from trial_prescreening.prescreening import FictionalProfile
+
+_cases = table("synthetic_cases", column("id", Uuid()))
+_revisions = table(
+    "synthetic_case_revisions",
+    column("case_id", Uuid()),
+    column("revision", Integer()),
+    column("created_at", DateTime(timezone=True)),
+    column("condition", String(200)),
+    column("age", Integer()),
+)
+
+
+@dataclass(frozen=True)
+class SyntheticCaseRevision:
+    case_id: UUID
+    revision: int
+    created_at: datetime
+    profile: FictionalProfile
+
+
+def create_synthetic_case(
+    engine: Engine, profile: FictionalProfile
+) -> SyntheticCaseRevision:
+    """Create the case and its first revision in one transaction."""
+    condition = profile.condition.strip()
+    if not 1 <= len(condition) <= 200:
+        raise ValueError("Condition must contain between 1 and 200 characters")
+    validate_profile_age(profile.age)
+    case_id = uuid4()
+    with engine.begin() as connection:
+        connection.execute(insert(_cases).values(id=case_id))
+        created_at = connection.execute(
+            insert(_revisions)
+            .values(case_id=case_id, revision=1, condition=condition, age=profile.age)
+            .returning(_revisions.c.created_at)
+        ).scalar_one()
+    return SyntheticCaseRevision(
+        case_id=case_id,
+        revision=1,
+        created_at=created_at,
+        profile=FictionalProfile(condition=condition, age=profile.age),
+    )
+
+
+def get_synthetic_case(engine: Engine, case_id: UUID) -> SyntheticCaseRevision | None:
+    """Reopen a case at its most recent revision."""
+    statement = (
+        select(_revisions)
+        .where(_revisions.c.case_id == case_id)
+        .order_by(_revisions.c.revision.desc())
+        .limit(1)
+    )
+    with engine.connect() as connection:
+        row = connection.execute(statement).one_or_none()
+    if row is None:
+        return None
+    return SyntheticCaseRevision(
+        case_id=row.case_id,
+        revision=row.revision,
+        created_at=row.created_at,
+        profile=FictionalProfile(condition=row.condition, age=row.age),
+    )

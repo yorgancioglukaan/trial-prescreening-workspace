@@ -33,7 +33,7 @@ from trial_prescreening.prescreening import (
     FictionalProfile,
     prescreen_recruiting_studies,
 )
-from trial_prescreening.search_runs import get_search_run, save_search_run
+from trial_prescreening.search_runs import SearchRun, get_search_run, save_search_run
 from trial_prescreening.synthetic_cases import (
     StaleCaseRevision,
     SyntheticCaseRevision,
@@ -162,6 +162,12 @@ class SearchRequest(BaseModel):
     limit: Annotated[int, Field(strict=True, ge=1, le=100)] = DEFAULT_RESULT_LIMIT
 
 
+class CaseSearchRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    limit: Annotated[int, Field(strict=True, ge=1, le=100)] = DEFAULT_RESULT_LIMIT
+
+
 @dataclass(frozen=True)
 class SearchCandidate:
     study: StudyRecord
@@ -181,6 +187,13 @@ class SavedSearchResponse(BaseModel):
     result_limit: int
     profile: FictionalProfile
     candidates: list[SearchCandidate]
+
+
+class SavedCaseSearchResponse(SavedSearchResponse):
+    case_id: UUID
+    case_revision: int
+    current_case_revision: int
+    out_of_date: bool
 
 
 class SyntheticCaseRequest(BaseModel):
@@ -234,6 +247,10 @@ def create_case(
 )
 def reopen_case(case_id: UUID, request: Request) -> SyntheticCaseRevision:
     """Return the latest saved revision of a fictional case."""
+    return _load_synthetic_case(case_id, request)
+
+
+def _load_synthetic_case(case_id: UUID, request: Request) -> SyntheticCaseRevision:
     engine = request.app.state.search_engine
     if engine is None:
         raise HTTPException(503, "Case storage is not configured")
@@ -307,18 +324,8 @@ def review_therapy_demo_case(
 )
 def search(request: SearchRequest, http_request: Request) -> SearchResponse:
     """Find recruiting studies and assess their age bounds for a fictional profile."""
-    try:
-        candidates = prescreen_recruiting_studies(
-            request.condition, request.age, limit=request.limit
-        )
-    except (OSError, StudyParseError, JSONDecodeError, UnicodeError) as error:
-        raise HTTPException(502, "ClinicalTrials.gov search is unavailable") from error
-
     profile = FictionalProfile(condition=request.condition, age=request.age)
-    results = [
-        SearchCandidate(study=candidate.study, age_assessment=candidate.age_assessment)
-        for candidate in candidates
-    ]
+    results = _search_candidates(profile, limit=request.limit)
     engine = http_request.app.state.search_engine
     run_id = None
     if engine is not None:
@@ -335,12 +342,62 @@ def search(request: SearchRequest, http_request: Request) -> SearchResponse:
     return SearchResponse(profile=profile, candidates=results, run_id=run_id)
 
 
+def _search_candidates(
+    profile: FictionalProfile, *, limit: int
+) -> list[SearchCandidate]:
+    try:
+        candidates = prescreen_recruiting_studies(
+            profile.condition, profile.age, limit=limit
+        )
+    except (OSError, StudyParseError, JSONDecodeError, UnicodeError) as error:
+        raise HTTPException(502, "ClinicalTrials.gov search is unavailable") from error
+    return [
+        SearchCandidate(study=candidate.study, age_assessment=candidate.age_assessment)
+        for candidate in candidates
+    ]
+
+
+@app.post(
+    "/cases/{case_id}/search",
+    status_code=201,
+    response_model=SavedCaseSearchResponse,
+    responses={status: {"model": ErrorResponse} for status in (404, 422, 502, 503)},
+)
+def search_case(
+    case_id: UUID, options: CaseSearchRequest, request: Request, response: Response
+) -> SavedSearchResponse:
+    """Run and save a search for the case revision read at the start of the request."""
+    case = _load_synthetic_case(case_id, request)
+    candidates = _search_candidates(case.profile, limit=options.limit)
+    engine = request.app.state.search_engine
+    try:
+        run_id = save_search_run(
+            engine,
+            profile=jsonable_encoder(case.profile),
+            result_limit=options.limit,
+            candidates=jsonable_encoder(candidates),
+            case=case,
+        )
+    except SQLAlchemyError as error:
+        raise HTTPException(503, "Search storage is unavailable") from error
+    response.headers["Location"] = str(
+        request.url_for("retrieve_search", run_id=run_id)
+    )
+    return _saved_search_response(_load_search_run(run_id, request))
+
+
 @app.get(
     "/search/{run_id}",
     responses={status: {"model": ErrorResponse} for status in (404, 422, 503)},
 )
-def retrieve_search(run_id: UUID, request: Request) -> SavedSearchResponse:
+def retrieve_search(
+    run_id: UUID, request: Request
+) -> SavedCaseSearchResponse | SavedSearchResponse:
     """Retrieve a saved search without contacting ClinicalTrials.gov."""
+    return _saved_search_response(_load_search_run(run_id, request))
+
+
+def _load_search_run(run_id: UUID, request: Request) -> SearchRun:
     engine = request.app.state.search_engine
     if engine is None:
         raise HTTPException(503, "Search storage is not configured")
@@ -350,12 +407,27 @@ def retrieve_search(run_id: UUID, request: Request) -> SavedSearchResponse:
         raise HTTPException(503, "Search storage is unavailable") from error
     if run is None:
         raise HTTPException(404, "Search run not found")
-    return SavedSearchResponse.model_validate(
+    return run
+
+
+def _saved_search_response(
+    run: SearchRun,
+) -> SavedCaseSearchResponse | SavedSearchResponse:
+    fields = {
+        "run_id": run.id,
+        "created_at": run.created_at,
+        "result_limit": run.result_limit,
+        "profile": run.profile,
+        "candidates": run.candidates,
+    }
+    if run.case is None:
+        return SavedSearchResponse.model_validate(fields)
+    return SavedCaseSearchResponse.model_validate(
         {
-            "run_id": run.id,
-            "created_at": run.created_at,
-            "result_limit": run.result_limit,
-            "profile": run.profile,
-            "candidates": run.candidates,
+            **fields,
+            "case_id": run.case.case_id,
+            "case_revision": run.case.revision,
+            "current_case_revision": run.case.current_revision,
+            "out_of_date": run.case.revision != run.case.current_revision,
         }
     )

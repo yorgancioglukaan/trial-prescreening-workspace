@@ -21,7 +21,7 @@ from trial_prescreening.age_assessment import validate_profile_age
 from trial_prescreening.prescreening import FictionalProfile
 
 _cases = table("synthetic_cases", column("id", Uuid()))
-_revisions = table(
+case_revisions = table(
     "synthetic_case_revisions",
     column("case_id", Uuid()),
     column("revision", Integer()),
@@ -55,14 +55,14 @@ def _insert_revision(
     connection: Connection, case_id: UUID, revision: int, profile: FictionalProfile
 ) -> SyntheticCaseRevision:
     created_at = connection.execute(
-        insert(_revisions)
+        insert(case_revisions)
         .values(
             case_id=case_id,
             revision=revision,
             condition=profile.condition,
             age=profile.age,
         )
-        .returning(_revisions.c.created_at)
+        .returning(case_revisions.c.created_at)
     ).scalar_one()
     return SyntheticCaseRevision(case_id, revision, created_at, profile)
 
@@ -91,9 +91,9 @@ def revise_synthetic_case(
         if locked is None:
             return None
         latest = connection.execute(
-            select(_revisions.c.revision)
-            .where(_revisions.c.case_id == case_id)
-            .order_by(_revisions.c.revision.desc())
+            select(case_revisions.c.revision)
+            .where(case_revisions.c.case_id == case_id)
+            .order_by(case_revisions.c.revision.desc())
             .limit(1)
         ).scalar_one()
         if latest != expected_revision:
@@ -104,9 +104,9 @@ def revise_synthetic_case(
 def get_synthetic_case(engine: Engine, case_id: UUID) -> SyntheticCaseRevision | None:
     """Reopen a case at its most recent revision."""
     statement = (
-        select(_revisions)
-        .where(_revisions.c.case_id == case_id)
-        .order_by(_revisions.c.revision.desc())
+        select(case_revisions)
+        .where(case_revisions.c.case_id == case_id)
+        .order_by(case_revisions.c.revision.desc())
         .limit(1)
     )
     with engine.connect() as connection:

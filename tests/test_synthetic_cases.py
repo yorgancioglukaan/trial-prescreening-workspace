@@ -1,9 +1,11 @@
+from unittest.mock import Mock
 from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
 
+from trial_prescreening import clinicaltrials
 from trial_prescreening.api import app
 from trial_prescreening.prescreening import FictionalProfile
 from trial_prescreening.synthetic_cases import create_synthetic_case, get_synthetic_case
@@ -127,6 +129,83 @@ def test_edit_appends_revision_and_rejects_stale_edit(
                     connection.execute(
                         text("DELETE FROM synthetic_cases WHERE id = :case_id"),
                         {"case_id": case_id},
+                    )
+    finally:
+        engine.dispose()
+
+
+def test_case_search_stays_linked_to_the_profile_it_used(
+    database_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("DATABASE_URL", database_url)
+    fetch = Mock(
+        return_value={
+            "studies": [
+                {
+                    "protocolSection": {
+                        "identificationModule": {"nctId": "NCT00000001"},
+                        "statusModule": {"overallStatus": "RECRUITING"},
+                        "eligibilityModule": {
+                            "minimumAge": "18 Years",
+                            "maximumAge": "65 Years",
+                        },
+                    }
+                }
+            ]
+        }
+    )
+    monkeypatch.setattr(clinicaltrials, "fetch_json", fetch)
+    engine = create_engine(database_url)
+    try:
+        with TestClient(app) as client:
+            response = client.post(
+                "/cases", json={"condition": "breast cancer", "age": 45}
+            )
+            assert response.status_code == 201
+            case_id = response.json()["case_id"]
+            path = f"/cases/{case_id}"
+            try:
+                created = client.post(f"{path}/search", json={"limit": 1})
+                assert created.status_code == 201
+                run = created.json()
+                assert run["case_id"] == case_id
+                assert run["case_revision"] == run["current_case_revision"] == 1
+                assert run["out_of_date"] is False
+                assert (
+                    run["candidates"][0]["age_assessment"]["assessment"] == "supported"
+                )
+
+                edited = client.put(
+                    path,
+                    json={
+                        "condition": "breast cancer",
+                        "age": 72,
+                        "expected_revision": 1,
+                    },
+                )
+                assert edited.status_code == 200
+                old = client.get(created.headers["Location"])
+                assert old.status_code == 200
+                assert old.json() == {
+                    **run,
+                    "current_case_revision": 2,
+                    "out_of_date": True,
+                }
+                fetch.assert_called_once()
+
+                updated = client.post(f"{path}/search", json={"limit": 1})
+                assert updated.status_code == 201
+                assert updated.json()["case_revision"] == 2
+                assert updated.json()["out_of_date"] is False
+                assert (
+                    updated.json()["candidates"][0]["age_assessment"]["assessment"]
+                    == "contradicted"
+                )
+            finally:
+                with engine.begin() as connection:
+                    connection.execute(
+                        text("DELETE FROM synthetic_cases WHERE id = :id"),
+                        {"id": case_id},
                     )
     finally:
         engine.dispose()

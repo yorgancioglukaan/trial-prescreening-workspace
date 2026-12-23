@@ -33,7 +33,14 @@ from trial_prescreening.prescreening import (
     FictionalProfile,
     prescreen_recruiting_studies,
 )
-from trial_prescreening.search_runs import get_search_run, save_search_run
+from trial_prescreening.search_runs import SearchRun, get_search_run, save_search_run
+from trial_prescreening.synthetic_cases import (
+    StaleCaseRevision,
+    SyntheticCaseRevision,
+    create_synthetic_case,
+    get_synthetic_case,
+    revise_synthetic_case,
+)
 from trial_prescreening.therapy_assessment import AssessmentResponseError
 from trial_prescreening.therapy_review import (
     SYNTHETIC_THERAPY_CASES,
@@ -45,6 +52,7 @@ logger = getLogger("uvicorn.error.requests")
 _HTTP_ERROR_CODES = {
     404: "not_found",
     405: "method_not_allowed",
+    409: "stale_case_revision",
     502: "registry_unavailable",
     503: "storage_unavailable",
 }
@@ -139,15 +147,24 @@ async def handle_http_error(
     return response
 
 
+ConditionTerm = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)
+]
+
+
 class SearchRequest(BaseModel):
     """Search parameters for a fictional profile."""
 
     model_config = ConfigDict(extra="forbid")
 
-    condition: Annotated[
-        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)
-    ]
+    condition: ConditionTerm
     age: Annotated[int, Field(strict=True, ge=18)] | None = None
+    limit: Annotated[int, Field(strict=True, ge=1, le=100)] = DEFAULT_RESULT_LIMIT
+
+
+class CaseSearchRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     limit: Annotated[int, Field(strict=True, ge=1, le=100)] = DEFAULT_RESULT_LIMIT
 
 
@@ -172,10 +189,105 @@ class SavedSearchResponse(BaseModel):
     candidates: list[SearchCandidate]
 
 
+class SavedCaseSearchResponse(SavedSearchResponse):
+    case_id: UUID
+    case_revision: int
+    current_case_revision: int
+    out_of_date: bool
+
+
+class SyntheticCaseRequest(BaseModel):
+    """Profile fields for a new fictional case."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    condition: ConditionTerm
+    age: Annotated[int, Field(strict=True, ge=18, le=2_147_483_647)] | None = None
+
+
+class SyntheticCaseEdit(SyntheticCaseRequest):
+    """Replace the fictional profile based on a specific saved revision."""
+
+    expected_revision: Annotated[int, Field(strict=True, ge=1)]
+
+
 @app.get("/health")
 async def health() -> dict[str, Literal["ok"]]:
     """Report that the API is running."""
     return {"status": "ok"}
+
+
+@app.post(
+    "/cases",
+    status_code=201,
+    responses={status: {"model": ErrorResponse} for status in (422, 503)},
+)
+def create_case(
+    profile: SyntheticCaseRequest, request: Request, response: Response
+) -> SyntheticCaseRevision:
+    """Create a fictional case and save its first profile revision."""
+    engine = request.app.state.search_engine
+    if engine is None:
+        raise HTTPException(503, "Case storage is not configured")
+    try:
+        case = create_synthetic_case(
+            engine, FictionalProfile(condition=profile.condition, age=profile.age)
+        )
+    except SQLAlchemyError as error:
+        raise HTTPException(503, "Case storage is unavailable") from error
+    response.headers["Location"] = str(
+        request.url_for("reopen_case", case_id=case.case_id)
+    )
+    return case
+
+
+@app.get(
+    "/cases/{case_id}",
+    responses={status: {"model": ErrorResponse} for status in (404, 422, 503)},
+)
+def reopen_case(case_id: UUID, request: Request) -> SyntheticCaseRevision:
+    """Return the latest saved revision of a fictional case."""
+    return _load_synthetic_case(case_id, request)
+
+
+def _load_synthetic_case(case_id: UUID, request: Request) -> SyntheticCaseRevision:
+    engine = request.app.state.search_engine
+    if engine is None:
+        raise HTTPException(503, "Case storage is not configured")
+    try:
+        case = get_synthetic_case(engine, case_id)
+    except SQLAlchemyError as error:
+        raise HTTPException(503, "Case storage is unavailable") from error
+    if case is None:
+        raise HTTPException(404, "Synthetic case not found")
+    return case
+
+
+@app.put(
+    "/cases/{case_id}",
+    responses={status: {"model": ErrorResponse} for status in (404, 409, 422, 503)},
+)
+def edit_case(
+    case_id: UUID, profile: SyntheticCaseEdit, request: Request
+) -> SyntheticCaseRevision:
+    """Save a new fictional profile revision. Omit age or pass null to clear it."""
+    engine = request.app.state.search_engine
+    if engine is None:
+        raise HTTPException(503, "Case storage is not configured")
+    try:
+        case = revise_synthetic_case(
+            engine,
+            case_id,
+            FictionalProfile(condition=profile.condition, age=profile.age),
+            expected_revision=profile.expected_revision,
+        )
+    except StaleCaseRevision as error:
+        raise HTTPException(409, str(error)) from error
+    except SQLAlchemyError as error:
+        raise HTTPException(503, "Case storage is unavailable") from error
+    if case is None:
+        raise HTTPException(404, "Synthetic case not found")
+    return case
 
 
 @app.get("/demo/therapy/cases")
@@ -212,18 +324,8 @@ def review_therapy_demo_case(
 )
 def search(request: SearchRequest, http_request: Request) -> SearchResponse:
     """Find recruiting studies and assess their age bounds for a fictional profile."""
-    try:
-        candidates = prescreen_recruiting_studies(
-            request.condition, request.age, limit=request.limit
-        )
-    except (OSError, StudyParseError, JSONDecodeError, UnicodeError) as error:
-        raise HTTPException(502, "ClinicalTrials.gov search is unavailable") from error
-
     profile = FictionalProfile(condition=request.condition, age=request.age)
-    results = [
-        SearchCandidate(study=candidate.study, age_assessment=candidate.age_assessment)
-        for candidate in candidates
-    ]
+    results = _search_candidates(profile, limit=request.limit)
     engine = http_request.app.state.search_engine
     run_id = None
     if engine is not None:
@@ -240,12 +342,62 @@ def search(request: SearchRequest, http_request: Request) -> SearchResponse:
     return SearchResponse(profile=profile, candidates=results, run_id=run_id)
 
 
+def _search_candidates(
+    profile: FictionalProfile, *, limit: int
+) -> list[SearchCandidate]:
+    try:
+        candidates = prescreen_recruiting_studies(
+            profile.condition, profile.age, limit=limit
+        )
+    except (OSError, StudyParseError, JSONDecodeError, UnicodeError) as error:
+        raise HTTPException(502, "ClinicalTrials.gov search is unavailable") from error
+    return [
+        SearchCandidate(study=candidate.study, age_assessment=candidate.age_assessment)
+        for candidate in candidates
+    ]
+
+
+@app.post(
+    "/cases/{case_id}/search",
+    status_code=201,
+    response_model=SavedCaseSearchResponse,
+    responses={status: {"model": ErrorResponse} for status in (404, 422, 502, 503)},
+)
+def search_case(
+    case_id: UUID, options: CaseSearchRequest, request: Request, response: Response
+) -> SavedSearchResponse:
+    """Run and save a search for the case revision read at the start of the request."""
+    case = _load_synthetic_case(case_id, request)
+    candidates = _search_candidates(case.profile, limit=options.limit)
+    engine = request.app.state.search_engine
+    try:
+        run_id = save_search_run(
+            engine,
+            profile=jsonable_encoder(case.profile),
+            result_limit=options.limit,
+            candidates=jsonable_encoder(candidates),
+            case=case,
+        )
+    except SQLAlchemyError as error:
+        raise HTTPException(503, "Search storage is unavailable") from error
+    response.headers["Location"] = str(
+        request.url_for("retrieve_search", run_id=run_id)
+    )
+    return _saved_search_response(_load_search_run(run_id, request))
+
+
 @app.get(
     "/search/{run_id}",
     responses={status: {"model": ErrorResponse} for status in (404, 422, 503)},
 )
-def retrieve_search(run_id: UUID, request: Request) -> SavedSearchResponse:
+def retrieve_search(
+    run_id: UUID, request: Request
+) -> SavedCaseSearchResponse | SavedSearchResponse:
     """Retrieve a saved search without contacting ClinicalTrials.gov."""
+    return _saved_search_response(_load_search_run(run_id, request))
+
+
+def _load_search_run(run_id: UUID, request: Request) -> SearchRun:
     engine = request.app.state.search_engine
     if engine is None:
         raise HTTPException(503, "Search storage is not configured")
@@ -255,12 +407,27 @@ def retrieve_search(run_id: UUID, request: Request) -> SavedSearchResponse:
         raise HTTPException(503, "Search storage is unavailable") from error
     if run is None:
         raise HTTPException(404, "Search run not found")
-    return SavedSearchResponse.model_validate(
+    return run
+
+
+def _saved_search_response(
+    run: SearchRun,
+) -> SavedCaseSearchResponse | SavedSearchResponse:
+    fields = {
+        "run_id": run.id,
+        "created_at": run.created_at,
+        "result_limit": run.result_limit,
+        "profile": run.profile,
+        "candidates": run.candidates,
+    }
+    if run.case is None:
+        return SavedSearchResponse.model_validate(fields)
+    return SavedCaseSearchResponse.model_validate(
         {
-            "run_id": run.id,
-            "created_at": run.created_at,
-            "result_limit": run.result_limit,
-            "profile": run.profile,
-            "candidates": run.candidates,
+            **fields,
+            "case_id": run.case.case_id,
+            "case_revision": run.case.revision,
+            "current_case_revision": run.case.current_revision,
+            "out_of_date": run.case.revision != run.case.current_revision,
         }
     )

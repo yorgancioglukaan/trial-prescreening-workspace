@@ -83,6 +83,9 @@ def test_case_api_validates_input_and_requires_storage(
             == 503
         )
         assert client.get(f"/cases/{uuid4()}").status_code == 503
+        assert client.get("/cases").status_code == 503
+        assert client.get("/cases?limit=0").status_code == 422
+        assert client.get("/cases?offset=-1").status_code == 422
 
 
 def test_edit_appends_revision_and_rejects_stale_edit(
@@ -115,6 +118,15 @@ def test_edit_appends_revision_and_rejects_stale_edit(
                 assert stale.status_code == 409
                 assert stale.json()["code"] == "stale_case_revision"
                 assert client.get(path).json() == edited.json()
+                listing = client.get("/cases")
+                assert listing.status_code == 200
+                assert [
+                    item for item in listing.json() if item["case_id"] == case_id
+                ] == [edited.json()]
+                first = client.get("/cases?limit=1&offset=0")
+                second = client.get("/cases?limit=1&offset=1")
+                assert first.json() == [edited.json()]
+                assert all(item["case_id"] != case_id for item in second.json())
                 with engine.connect() as connection:
                     history = connection.execute(
                         text(

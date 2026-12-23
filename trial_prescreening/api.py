@@ -7,13 +7,15 @@ from datetime import datetime
 from json import JSONDecodeError
 from logging import getLogger
 from os import getenv
+from pathlib import Path
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from sqlalchemy import create_engine
 from sqlalchemy.exc import SQLAlchemyError
@@ -39,6 +41,7 @@ from trial_prescreening.synthetic_cases import (
     SyntheticCaseRevision,
     create_synthetic_case,
     get_synthetic_case,
+    list_synthetic_cases,
     revise_synthetic_case,
 )
 from trial_prescreening.therapy_assessment import AssessmentResponseError
@@ -94,6 +97,15 @@ app = FastAPI(
     lifespan=lifespan,
     responses={500: {"model": ErrorResponse}},
 )
+_WORKSPACE_DIR = Path(__file__).with_name("workspace")
+app.mount(
+    "/workspace-assets", StaticFiles(directory=_WORKSPACE_DIR), name="workspace-assets"
+)
+
+
+@app.get("/workspace", include_in_schema=False)
+def workspace_page() -> FileResponse:
+    return FileResponse(_WORKSPACE_DIR / "index.html")
 
 
 def _error_response(
@@ -239,6 +251,24 @@ def create_case(
         request.url_for("reopen_case", case_id=case.case_id)
     )
     return case
+
+
+@app.get(
+    "/cases", responses={status: {"model": ErrorResponse} for status in (422, 503)}
+)
+def list_cases(
+    request: Request,
+    limit: Annotated[int, Query(ge=1, le=100)] = 25,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> list[SyntheticCaseRevision]:
+    """List a page of fictional cases, most recently edited first."""
+    engine = request.app.state.search_engine
+    if engine is None:
+        raise HTTPException(503, "Case storage is not configured")
+    try:
+        return list_synthetic_cases(engine, limit=limit, offset=offset)
+    except SQLAlchemyError as error:
+        raise HTTPException(503, "Case storage is unavailable") from error
 
 
 @app.get(

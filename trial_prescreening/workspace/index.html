@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Synthetic Case Workspace</title>
+  <link rel="stylesheet" href="/workspace-assets/workspace.css">
+  <script src="/workspace-assets/workspace.js" defer></script>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Synthetic case workspace</h1>
+      <p>Explore recruiting clinical trials with fictional profiles. For research and education.</p>
+    </header>
+    <div class="layout">
+      <aside>
+        <section aria-labelledby="profile-heading">
+          <h2 id="profile-heading">Profile</h2>
+          <p id="case-meta" class="muted" hidden></p>
+          <form id="profile-form">
+            <label for="condition">Condition</label>
+            <input id="condition" name="condition" maxlength="200" required>
+            <label for="age">Age <span class="muted">(optional)</span></label>
+            <input id="age" name="age" type="number" min="18" max="2147483647" step="1">
+            <div class="actions">
+              <button id="save-profile" type="submit">Create case</button>
+              <button id="new-case" type="button" class="secondary" hidden>New case</button>
+            </div>
+          </form>
+        </section>
+        <section aria-labelledby="open-heading">
+          <h2 id="open-heading">Open by ID</h2>
+          <form id="open-form">
+            <label for="case-id">Case ID</label>
+            <input id="case-id" name="case-id" required autocapitalize="off" spellcheck="false">
+            <button type="submit" class="secondary">Open case</button>
+          </form>
+        </section>
+      </aside>
+      <section aria-label="Case activity">
+        <div class="tabs" role="tablist" aria-label="Case workspace views">
+          <button id="studies-tab" role="tab" aria-selected="true" aria-controls="studies-panel" type="button">Recruiting studies</button>
+          <button id="cases-tab" role="tab" aria-selected="false" aria-controls="cases-panel" tabindex="-1" type="button">Saved cases</button>
+        </div>
+        <p id="status" role="status" aria-live="polite"></p>
+        <div id="studies-panel" role="tabpanel" aria-labelledby="studies-tab">
+          <button id="search" type="button" disabled>Search saved profile</button>
+          <p id="result-meta" class="muted" hidden></p>
+          <p id="stale" class="notice" role="status" hidden></p>
+          <ul id="results" class="results"></ul>
+        </div>
+        <div id="cases-panel" role="tabpanel" aria-labelledby="cases-tab" hidden>
+          <p id="case-list-status" class="muted" role="status">Loading cases…</p>
+          <table id="case-table" hidden>
+            <thead><tr><th scope="col">ID</th><th scope="col">Condition</th></tr></thead>
+            <tbody id="case-list"></tbody>
+          </table>
+          <nav id="case-pagination" class="pagination" aria-label="Saved case pages" hidden>
+            <button id="previous-cases" type="button" class="secondary">Previous</button>
+            <span id="case-page" aria-live="polite"></span>
+            <button id="next-cases" type="button" class="secondary">Next</button>
+          </nav>
+        </div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

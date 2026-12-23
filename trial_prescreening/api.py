@@ -27,11 +27,19 @@ from trial_prescreening.clinicaltrials import (
     StudyParseError,
     StudyRecord,
 )
+from trial_prescreening.model import ModelRequestError
+from trial_prescreening.ollama import OllamaAssessmentModel
 from trial_prescreening.prescreening import (
     FictionalProfile,
     prescreen_recruiting_studies,
 )
 from trial_prescreening.search_runs import get_search_run, save_search_run
+from trial_prescreening.therapy_assessment import AssessmentResponseError
+from trial_prescreening.therapy_review import (
+    SYNTHETIC_THERAPY_CASES,
+    TherapyReview,
+    review_synthetic_therapy_case,
+)
 
 logger = getLogger("uvicorn.error.requests")
 _HTTP_ERROR_CODES = {
@@ -168,6 +176,34 @@ class SavedSearchResponse(BaseModel):
 async def health() -> dict[str, Literal["ok"]]:
     """Report that the API is running."""
     return {"status": "ok"}
+
+
+@app.get("/demo/therapy/cases")
+def list_therapy_demo_cases() -> list[str]:
+    """List the predefined fictional case IDs available for evidence review."""
+    return list(SYNTHETIC_THERAPY_CASES)
+
+
+@app.post(
+    "/demo/therapy/cases/{case_id}/review",
+    response_model=TherapyReview,
+    responses={status: {"model": ErrorResponse} for status in (404, 502)},
+)
+def review_therapy_demo_case(
+    case_id: str, request: Request
+) -> TherapyReview | JSONResponse:
+    """Review prior-therapy evidence for a predefined fictional case using local Ollama."""
+    if case_id not in SYNTHETIC_THERAPY_CASES:
+        raise HTTPException(404, "Unknown synthetic therapy case")
+    try:
+        return review_synthetic_therapy_case(case_id, OllamaAssessmentModel())
+    except (AssessmentResponseError, ModelRequestError):
+        return _error_response(
+            request,
+            502,
+            "therapy_review_unavailable",
+            "Could not review therapy evidence",
+        )
 
 
 @app.post(

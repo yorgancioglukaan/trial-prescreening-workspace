@@ -41,6 +41,20 @@ Saved runs contain the fictional search input, result limit, candidate assessmen
 
 To permanently remove this development database and all saved runs in it, run `docker compose down --volumes`.
 
+## Review prior-therapy evidence in your browser
+
+Start Ollama on your machine and install the local model with `ollama pull qwen3:4b`. In a terminal from the repository root, leave `DATABASE_URL` unset and start the API directly on the host so it can reach Ollama on loopback:
+
+```sh
+uv run --locked uvicorn trial_prescreening.api:app --host 127.0.0.1 --port 8002 --no-access-log
+```
+
+1. Open [the local evidence review docs](http://127.0.0.1:8002/docs). Expand **GET /demo/therapy/cases**, click **Try it out**, and execute to list the two fictional case IDs.
+2. Expand **POST /demo/therapy/cases/{case_id}/review** and run it with `documented-treatment`. Compare the extracted quote with the supplied passage.
+3. Run the same endpoint with `conflicting-history`. Compare `extraction`, `denial_verified`, `initial_assessment`, and `verified_assessment`. If the verifier rejects a denial from an extracted conflict, `review_required` is true and the final `assessment` stays `unknown`. Model responses can vary between runs.
+
+An unknown case ID returns HTTP 404. If Ollama is unavailable or its output fails validation, the API returns HTTP 502 with `therapy_review_unavailable`. Press Ctrl+C to stop the API. The hosted Azure demo serves the age cases.
+
 ## Development checks
 
 Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and run the checks from the repository root.

@@ -81,3 +81,52 @@ def test_case_api_validates_input_and_requires_storage(
             == 503
         )
         assert client.get(f"/cases/{uuid4()}").status_code == 503
+
+
+def test_edit_appends_revision_and_rejects_stale_edit(
+    database_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("DATABASE_URL", database_url)
+    engine = create_engine(database_url)
+    try:
+        with TestClient(app) as client:
+            response = client.post(
+                "/cases", json={"condition": "breast cancer", "age": 45}
+            )
+            assert response.status_code == 201
+            case_id = response.json()["case_id"]
+            path = f"/cases/{case_id}"
+            replacement = {
+                "condition": "breast cancer",
+                "age": None,
+                "expected_revision": 1,
+            }
+            try:
+                edited = client.put(path, json=replacement)
+                assert edited.status_code == 200
+                assert edited.json()["revision"] == 2
+                assert edited.json()["profile"]["age"] is None
+                assert (
+                    client.put(f"/cases/{uuid4()}", json=replacement).status_code == 404
+                )
+                stale = client.put(path, json={**replacement, "age": 60})
+                assert stale.status_code == 409
+                assert stale.json()["code"] == "stale_case_revision"
+                assert client.get(path).json() == edited.json()
+                with engine.connect() as connection:
+                    history = connection.execute(
+                        text(
+                            "SELECT revision, age FROM synthetic_case_revisions "
+                            "WHERE case_id = :case_id ORDER BY revision"
+                        ),
+                        {"case_id": case_id},
+                    ).all()
+                assert history == [(1, 45), (2, None)]
+            finally:
+                with engine.begin() as connection:
+                    connection.execute(
+                        text("DELETE FROM synthetic_cases WHERE id = :case_id"),
+                        {"case_id": case_id},
+                    )
+    finally:
+        engine.dispose()

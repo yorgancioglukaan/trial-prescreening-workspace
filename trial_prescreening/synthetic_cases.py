@@ -5,6 +5,7 @@ from datetime import datetime
 from uuid import UUID, uuid4
 
 from sqlalchemy import (
+    Connection,
     DateTime,
     Engine,
     Integer,
@@ -38,28 +39,66 @@ class SyntheticCaseRevision:
     profile: FictionalProfile
 
 
-def create_synthetic_case(
-    engine: Engine, profile: FictionalProfile
-) -> SyntheticCaseRevision:
-    """Create the case and its first revision in one transaction."""
+class StaleCaseRevision(ValueError):
+    """The case changed after the caller read it."""
+
+
+def _normalize_profile(profile: FictionalProfile) -> FictionalProfile:
     condition = profile.condition.strip()
     if not 1 <= len(condition) <= 200:
         raise ValueError("Condition must contain between 1 and 200 characters")
     validate_profile_age(profile.age)
+    return FictionalProfile(condition=condition, age=profile.age)
+
+
+def _insert_revision(
+    connection: Connection, case_id: UUID, revision: int, profile: FictionalProfile
+) -> SyntheticCaseRevision:
+    created_at = connection.execute(
+        insert(_revisions)
+        .values(
+            case_id=case_id,
+            revision=revision,
+            condition=profile.condition,
+            age=profile.age,
+        )
+        .returning(_revisions.c.created_at)
+    ).scalar_one()
+    return SyntheticCaseRevision(case_id, revision, created_at, profile)
+
+
+def create_synthetic_case(
+    engine: Engine, profile: FictionalProfile
+) -> SyntheticCaseRevision:
+    """Create the case and its first revision in one transaction."""
+    profile = _normalize_profile(profile)
     case_id = uuid4()
     with engine.begin() as connection:
         connection.execute(insert(_cases).values(id=case_id))
-        created_at = connection.execute(
-            insert(_revisions)
-            .values(case_id=case_id, revision=1, condition=condition, age=profile.age)
-            .returning(_revisions.c.created_at)
+        return _insert_revision(connection, case_id, 1, profile)
+
+
+def revise_synthetic_case(
+    engine: Engine, case_id: UUID, profile: FictionalProfile, *, expected_revision: int
+) -> SyntheticCaseRevision | None:
+    """Append a revision only if the caller still has the latest version."""
+    profile = _normalize_profile(profile)
+    with engine.begin() as connection:
+        # Serialize edits to this case before reading its latest revision.
+        locked = connection.execute(
+            select(_cases.c.id).where(_cases.c.id == case_id).with_for_update()
+        ).scalar_one_or_none()
+        if locked is None:
+            return None
+        latest = connection.execute(
+            select(_revisions.c.revision)
+            .where(_revisions.c.case_id == case_id)
+            .order_by(_revisions.c.revision.desc())
+            .limit(1)
         ).scalar_one()
-    return SyntheticCaseRevision(
-        case_id=case_id,
-        revision=1,
-        created_at=created_at,
-        profile=FictionalProfile(condition=condition, age=profile.age),
-    )
+        if latest != expected_revision:
+            raise StaleCaseRevision("Case changed. Reopen it before editing again.")
+        return _insert_revision(connection, case_id, latest + 1, profile)
 
 
 def get_synthetic_case(engine: Engine, case_id: UUID) -> SyntheticCaseRevision | None:

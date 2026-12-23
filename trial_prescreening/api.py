@@ -35,9 +35,11 @@ from trial_prescreening.prescreening import (
 )
 from trial_prescreening.search_runs import get_search_run, save_search_run
 from trial_prescreening.synthetic_cases import (
+    StaleCaseRevision,
     SyntheticCaseRevision,
     create_synthetic_case,
     get_synthetic_case,
+    revise_synthetic_case,
 )
 from trial_prescreening.therapy_assessment import AssessmentResponseError
 from trial_prescreening.therapy_review import (
@@ -50,6 +52,7 @@ logger = getLogger("uvicorn.error.requests")
 _HTTP_ERROR_CODES = {
     404: "not_found",
     405: "method_not_allowed",
+    409: "stale_case_revision",
     502: "registry_unavailable",
     503: "storage_unavailable",
 }
@@ -189,6 +192,12 @@ class SyntheticCaseRequest(BaseModel):
     age: Annotated[int, Field(strict=True, ge=18, le=2_147_483_647)] | None = None
 
 
+class SyntheticCaseEdit(SyntheticCaseRequest):
+    """Replace the fictional profile based on a specific saved revision."""
+
+    expected_revision: Annotated[int, Field(strict=True, ge=1)]
+
+
 @app.get("/health")
 async def health() -> dict[str, Literal["ok"]]:
     """Report that the API is running."""
@@ -230,6 +239,33 @@ def reopen_case(case_id: UUID, request: Request) -> SyntheticCaseRevision:
         raise HTTPException(503, "Case storage is not configured")
     try:
         case = get_synthetic_case(engine, case_id)
+    except SQLAlchemyError as error:
+        raise HTTPException(503, "Case storage is unavailable") from error
+    if case is None:
+        raise HTTPException(404, "Synthetic case not found")
+    return case
+
+
+@app.put(
+    "/cases/{case_id}",
+    responses={status: {"model": ErrorResponse} for status in (404, 409, 422, 503)},
+)
+def edit_case(
+    case_id: UUID, profile: SyntheticCaseEdit, request: Request
+) -> SyntheticCaseRevision:
+    """Save a new fictional profile revision. Omit age or pass null to clear it."""
+    engine = request.app.state.search_engine
+    if engine is None:
+        raise HTTPException(503, "Case storage is not configured")
+    try:
+        case = revise_synthetic_case(
+            engine,
+            case_id,
+            FictionalProfile(condition=profile.condition, age=profile.age),
+            expected_revision=profile.expected_revision,
+        )
+    except StaleCaseRevision as error:
+        raise HTTPException(409, str(error)) from error
     except SQLAlchemyError as error:
         raise HTTPException(503, "Case storage is unavailable") from error
     if case is None:

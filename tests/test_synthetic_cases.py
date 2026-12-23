@@ -1,7 +1,10 @@
 from uuid import uuid4
 
+import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
 
+from trial_prescreening.api import app
 from trial_prescreening.prescreening import FictionalProfile
 from trial_prescreening.synthetic_cases import create_synthetic_case, get_synthetic_case
 
@@ -29,3 +32,52 @@ def test_synthetic_case_round_trip_in_postgresql(database_url: str) -> None:
         assert get_synthetic_case(engine, created.case_id) is None
     finally:
         engine.dispose()
+
+
+def test_create_and_reopen_case_through_api(
+    database_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("DATABASE_URL", database_url)
+    engine = create_engine(database_url)
+    try:
+        with TestClient(app) as client:
+            created = client.post("/cases", json={"condition": " breast cancer "})
+            assert created.status_code == 201
+            case = created.json()
+            case_id = case["case_id"]
+            try:
+                assert case["revision"] == 1
+                assert case["profile"] == {"condition": "breast cancer", "age": None}
+                assert created.headers["Location"].endswith(f"/cases/{case_id}")
+                reopened = client.get(created.headers["Location"])
+                assert reopened.status_code == 200
+                assert reopened.json() == case
+                assert client.get(f"/cases/{uuid4()}").status_code == 404
+            finally:
+                with engine.begin() as connection:
+                    connection.execute(
+                        text("DELETE FROM synthetic_cases WHERE id = :case_id"),
+                        {"case_id": case_id},
+                    )
+    finally:
+        engine.dispose()
+
+
+def test_case_api_validates_input_and_requires_storage(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    with TestClient(app) as client:
+        assert client.post("/cases", json={"condition": " "}).status_code == 422
+        assert (
+            client.post(
+                "/cases", json={"condition": "breast cancer", "age": 2**31}
+            ).status_code
+            == 422
+        )
+        assert client.get("/cases/invalid-id").status_code == 422
+        assert (
+            client.post("/cases", json={"condition": "breast cancer"}).status_code
+            == 503
+        )
+        assert client.get(f"/cases/{uuid4()}").status_code == 503

@@ -34,6 +34,11 @@ from trial_prescreening.prescreening import (
     prescreen_recruiting_studies,
 )
 from trial_prescreening.search_runs import get_search_run, save_search_run
+from trial_prescreening.synthetic_cases import (
+    SyntheticCaseRevision,
+    create_synthetic_case,
+    get_synthetic_case,
+)
 from trial_prescreening.therapy_assessment import AssessmentResponseError
 from trial_prescreening.therapy_review import (
     SYNTHETIC_THERAPY_CASES,
@@ -139,14 +144,17 @@ async def handle_http_error(
     return response
 
 
+ConditionTerm = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)
+]
+
+
 class SearchRequest(BaseModel):
     """Search parameters for a fictional profile."""
 
     model_config = ConfigDict(extra="forbid")
 
-    condition: Annotated[
-        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)
-    ]
+    condition: ConditionTerm
     age: Annotated[int, Field(strict=True, ge=18)] | None = None
     limit: Annotated[int, Field(strict=True, ge=1, le=100)] = DEFAULT_RESULT_LIMIT
 
@@ -172,10 +180,61 @@ class SavedSearchResponse(BaseModel):
     candidates: list[SearchCandidate]
 
 
+class SyntheticCaseRequest(BaseModel):
+    """Profile fields for a new fictional case."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    condition: ConditionTerm
+    age: Annotated[int, Field(strict=True, ge=18, le=2_147_483_647)] | None = None
+
+
 @app.get("/health")
 async def health() -> dict[str, Literal["ok"]]:
     """Report that the API is running."""
     return {"status": "ok"}
+
+
+@app.post(
+    "/cases",
+    status_code=201,
+    responses={status: {"model": ErrorResponse} for status in (422, 503)},
+)
+def create_case(
+    profile: SyntheticCaseRequest, request: Request, response: Response
+) -> SyntheticCaseRevision:
+    """Create a fictional case and save its first profile revision."""
+    engine = request.app.state.search_engine
+    if engine is None:
+        raise HTTPException(503, "Case storage is not configured")
+    try:
+        case = create_synthetic_case(
+            engine, FictionalProfile(condition=profile.condition, age=profile.age)
+        )
+    except SQLAlchemyError as error:
+        raise HTTPException(503, "Case storage is unavailable") from error
+    response.headers["Location"] = str(
+        request.url_for("reopen_case", case_id=case.case_id)
+    )
+    return case
+
+
+@app.get(
+    "/cases/{case_id}",
+    responses={status: {"model": ErrorResponse} for status in (404, 422, 503)},
+)
+def reopen_case(case_id: UUID, request: Request) -> SyntheticCaseRevision:
+    """Return the latest saved revision of a fictional case."""
+    engine = request.app.state.search_engine
+    if engine is None:
+        raise HTTPException(503, "Case storage is not configured")
+    try:
+        case = get_synthetic_case(engine, case_id)
+    except SQLAlchemyError as error:
+        raise HTTPException(503, "Case storage is unavailable") from error
+    if case is None:
+        raise HTTPException(404, "Synthetic case not found")
+    return case
 
 
 @app.get("/demo/therapy/cases")

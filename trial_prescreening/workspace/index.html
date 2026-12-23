@@ -30,7 +30,7 @@
           </form>
         </section>
         <section aria-labelledby="open-heading">
-          <h2 id="open-heading">Reopen a case</h2>
+          <h2 id="open-heading">Open by ID</h2>
           <form id="open-form">
             <label for="case-id">Case ID</label>
             <input id="case-id" name="case-id" required autocapitalize="off" spellcheck="false">
@@ -38,15 +38,30 @@
           </form>
         </section>
       </aside>
-      <section aria-labelledby="results-heading">
-        <div class="results-header">
-          <h2 id="results-heading">Recruiting studies</h2>
-          <button id="search" type="button" disabled>Search saved profile</button>
+      <section aria-label="Case activity">
+        <div class="tabs" role="tablist" aria-label="Case workspace views">
+          <button id="studies-tab" role="tab" aria-selected="true" aria-controls="studies-panel" type="button">Recruiting studies</button>
+          <button id="cases-tab" role="tab" aria-selected="false" aria-controls="cases-panel" tabindex="-1" type="button">Saved cases</button>
         </div>
         <p id="status" role="status" aria-live="polite"></p>
-        <p id="result-meta" class="muted" hidden></p>
-        <p id="stale" class="notice" role="status" hidden></p>
-        <ul id="results" class="results"></ul>
+        <div id="studies-panel" role="tabpanel" aria-labelledby="studies-tab">
+          <button id="search" type="button" disabled>Search saved profile</button>
+          <p id="result-meta" class="muted" hidden></p>
+          <p id="stale" class="notice" role="status" hidden></p>
+          <ul id="results" class="results"></ul>
+        </div>
+        <div id="cases-panel" role="tabpanel" aria-labelledby="cases-tab" hidden>
+          <p id="case-list-status" class="muted" role="status">Loading cases…</p>
+          <table id="case-table" hidden>
+            <thead><tr><th scope="col">ID</th><th scope="col">Condition</th></tr></thead>
+            <tbody id="case-list"></tbody>
+          </table>
+          <nav id="case-pagination" class="pagination" aria-label="Saved case pages" hidden>
+            <button id="previous-cases" type="button" class="secondary">Previous</button>
+            <span id="case-page" aria-live="polite"></span>
+            <button id="next-cases" type="button" class="secondary">Next</button>
+          </nav>
+        </div>
       </section>
     </div>
   </main>

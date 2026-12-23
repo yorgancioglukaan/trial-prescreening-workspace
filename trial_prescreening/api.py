@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
@@ -41,6 +41,7 @@ from trial_prescreening.synthetic_cases import (
     SyntheticCaseRevision,
     create_synthetic_case,
     get_synthetic_case,
+    list_synthetic_cases,
     revise_synthetic_case,
 )
 from trial_prescreening.therapy_assessment import AssessmentResponseError
@@ -250,6 +251,24 @@ def create_case(
         request.url_for("reopen_case", case_id=case.case_id)
     )
     return case
+
+
+@app.get(
+    "/cases", responses={status: {"model": ErrorResponse} for status in (422, 503)}
+)
+def list_cases(
+    request: Request,
+    limit: Annotated[int, Query(ge=1, le=100)] = 25,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> list[SyntheticCaseRevision]:
+    """List a page of fictional cases, most recently edited first."""
+    engine = request.app.state.search_engine
+    if engine is None:
+        raise HTTPException(503, "Case storage is not configured")
+    try:
+        return list_synthetic_cases(engine, limit=limit, offset=offset)
+    except SQLAlchemyError as error:
+        raise HTTPException(503, "Case storage is unavailable") from error
 
 
 @app.get(

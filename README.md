@@ -18,7 +18,7 @@ Compose starts PostgreSQL, applies the database migrations, and starts the API o
 
 ## Open the local case workspace
 
-With the local stack running, open [the case workspace](http://127.0.0.1:8000/workspace). Create a fictional case or reopen one with its case ID, edit and save the profile, and select **Search saved profile** to look up recruiting studies. Searching requires access to ClinicalTrials.gov. After an edit, the page keeps the previous results visible and marks them out of date. The workspace URL remembers the case and the displayed search so you can reopen them against the same local database.
+With the local stack running, open [the case workspace](http://127.0.0.1:8000/workspace). Create a fictional case or reopen one from **Saved cases** or by entering its case ID, edit and save the profile, and select **Search saved profile** to look up recruiting studies. Searching requires access to ClinicalTrials.gov. After an edit, the page keeps the previous results visible and marks them out of date. The workspace URL remembers the case and the displayed search so you can reopen them against the same local database.
 
 ## Try a search in your browser
 

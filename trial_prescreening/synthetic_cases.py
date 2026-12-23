@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from datetime import datetime
+from typing import Any
 from uuid import UUID, uuid4
 
 from sqlalchemy import (
@@ -9,9 +10,11 @@ from sqlalchemy import (
     DateTime,
     Engine,
     Integer,
+    Row,
     String,
     Uuid,
     column,
+    func,
     insert,
     select,
     table,
@@ -111,8 +114,37 @@ def get_synthetic_case(engine: Engine, case_id: UUID) -> SyntheticCaseRevision |
     )
     with engine.connect() as connection:
         row = connection.execute(statement).one_or_none()
-    if row is None:
-        return None
+    return _saved_revision(row) if row is not None else None
+
+
+def list_synthetic_cases(
+    engine: Engine, *, limit: int, offset: int
+) -> list[SyntheticCaseRevision]:
+    """Return the latest profile for each saved case, most recently edited first."""
+    latest = (
+        select(
+            case_revisions.c.case_id,
+            func.max(case_revisions.c.revision).label("revision"),
+        )
+        .group_by(case_revisions.c.case_id)
+        .subquery()
+    )
+    statement = (
+        select(case_revisions)
+        .join(
+            latest,
+            (latest.c.case_id == case_revisions.c.case_id)
+            & (latest.c.revision == case_revisions.c.revision),
+        )
+        .order_by(case_revisions.c.created_at.desc(), case_revisions.c.case_id)
+        .limit(limit)
+        .offset(offset)
+    )
+    with engine.connect() as connection:
+        return [_saved_revision(row) for row in connection.execute(statement)]
+
+
+def _saved_revision(row: Row[Any]) -> SyntheticCaseRevision:
     return SyntheticCaseRevision(
         case_id=row.case_id,
         revision=row.revision,

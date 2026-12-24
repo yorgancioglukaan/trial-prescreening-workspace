@@ -60,10 +60,14 @@ def review_synthetic_therapy_case(
 
 
 def review_therapy_passages(
-    case_id: str, passages: list[TherapyPassage], model: AssessmentModel
+    case_id: str,
+    passages: list[TherapyPassage],
+    model: AssessmentModel,
+    *,
+    criterion: str = _CRITERION,
 ) -> TherapyReview:
     evidence = TherapyAssessmentInput(
-        criterion=_CRITERION, profile_excerpts=[passage.text for passage in passages]
+        criterion=criterion, profile_excerpts=[passage.text for passage in passages]
     )
     extraction = (
         extract_prior_therapy_evidence(evidence, model)

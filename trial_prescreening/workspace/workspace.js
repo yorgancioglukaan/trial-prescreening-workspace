@@ -6,13 +6,16 @@ const openForm = byId("open-form");
 const caseList = byId("case-list");
 const condition = byId("condition");
 const age = byId("age");
+const therapyExcerpts = byId("therapy-excerpts");
+const assessTherapy = byId("assess-therapy");
 const search = byId("search");
 const status = byId("status");
-const tabs = [byId("studies-tab"), byId("cases-tab")];
+const tabs = [byId("studies-tab"), byId("cases-tab"), byId("therapy-tab")];
 const casePageSize = 10;
 
 let currentCase = null;
 let currentRun = null;
+let currentAssessment = null;
 let busy = false;
 let caseListRequest = 0;
 let casePage = 0;
@@ -38,12 +41,14 @@ function renderControls() {
   const editing = currentCase !== null;
   const changed = editing && (
     condition.value.trim() !== currentCase.profile.condition ||
-    (age.value === "" ? null : age.valueAsNumber) !== currentCase.profile.age
+    (age.value === "" ? null : age.valueAsNumber) !== currentCase.profile.age ||
+    therapyExcerpts.value !== (currentCase.therapy_excerpts ?? []).join("\n")
   );
   for (const element of [...profileForm.elements, ...openForm.elements]) {
     element.disabled = busy;
   }
   search.disabled = busy || !editing || changed;
+  assessTherapy.disabled = busy || !editing || changed;
   byId("save-profile").textContent = editing ? "Save revision" : "Create case";
   byId("save-profile").disabled = busy || (editing && !changed);
   byId("new-case").hidden = !editing;
@@ -72,11 +77,15 @@ function syncUrl() {
 }
 
 function setCase(value) {
+  if (currentCase?.case_id !== value?.case_id) currentAssessment = null;
   currentCase = value;
   condition.value = value?.profile.condition ?? "";
   age.value = value?.profile.age ?? "";
+  therapyExcerpts.value = (value?.therapy_excerpts ?? []).join("\n");
+  therapyExcerpts.setCustomValidity("");
   byId("case-id").value = value?.case_id ?? "";
   renderControls();
+  renderAssessment();
 }
 
 function textElement(tag, value) {
@@ -100,7 +109,8 @@ for (const [index, tab] of tabs.entries()) {
   tab.addEventListener("keydown", (event) => {
     if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) {
       event.preventDefault();
-      const next = event.key === "Home" ? 0 : event.key === "End" ? 1 : 1 - index;
+      const next = event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1
+        : (index + (event.key === "ArrowLeft" ? -1 : 1) + tabs.length) % tabs.length;
       selectTab(tabs[next], true);
     }
   });
@@ -203,10 +213,20 @@ async function perform(message, operation) {
 }
 
 profileForm.addEventListener("input", renderControls);
+therapyExcerpts.addEventListener("input", () => therapyExcerpts.setCustomValidity(""));
 profileForm.addEventListener("submit", (event) => {
   event.preventDefault();
   const profile = {condition: condition.value.trim(), age: age.value === "" ? null : age.valueAsNumber};
   const editing = currentCase !== null;
+  if (!editing || therapyExcerpts.value !== (currentCase.therapy_excerpts ?? []).join("\n")) {
+    const excerpts = therapyExcerpts.value.split("\n").map((line) => line.trim()).filter(Boolean);
+    if (excerpts.length > 8 || excerpts.some((excerpt) => [...excerpt].length > 1500)) {
+      therapyExcerpts.setCustomValidity("Use up to eight excerpts with no more than 1,500 characters each.");
+      therapyExcerpts.reportValidity();
+      return;
+    }
+    profile.therapy_excerpts = excerpts;
+  }
   void perform("Saving case…", async () => {
     const saved = editing
       ? await api(`/cases/${currentCase.case_id}`, "PUT", {...profile, expected_revision: currentCase.revision})
@@ -216,6 +236,64 @@ profileForm.addEventListener("submit", (event) => {
     syncUrl();
     void refreshCases(0);
     return `Saved revision ${saved.revision}.`;
+  });
+});
+
+function renderAssessment() {
+  const result = byId("therapy-result");
+  const stale = byId("therapy-stale");
+  result.replaceChildren();
+  result.hidden = currentAssessment === null;
+  stale.hidden = true;
+  if (!currentAssessment) return;
+
+  const review = currentAssessment;
+  const latest = Math.max(review.current_case_revision, currentCase?.revision ?? 0);
+  const outOfDate = review.out_of_date || review.case_revision !== latest;
+  stale.hidden = !outOfDate;
+  stale.textContent = `Out of date. This assessment used revision ${review.case_revision}; the latest known revision is ${latest}. Run the assessment again.`;
+  result.append(
+    textElement("h2", `Assessment: ${review.assessment}`),
+    textElement("p", `Assessed revision ${review.case_revision}`),
+    textElement("p", review.criterion),
+  );
+  if (review.review_required) {
+    const notice = textElement("p", "Review required. Rejecting a denial would change the original conflict to supported.");
+    notice.className = "notice";
+    result.append(notice);
+  }
+
+  const details = document.createElement("dl");
+  for (const [label, value] of [
+    ["Supporting quote", review.extraction.support_quote ?? "None extracted"],
+    ["Denying quote", review.extraction.denial_quote ?? "None extracted"],
+    ["Denial verifier", review.denial_verified === null ? "Skipped" : review.denial_verified ? "Accepted" : "Rejected"],
+    ["Initial assessment", review.initial_assessment.assessment],
+    ["After verification", review.verified_assessment.assessment],
+  ]) {
+    details.append(textElement("dt", label), textElement("dd", value));
+  }
+  result.append(details, textElement("h3", "Source excerpts"));
+  if (!review.passages.length) {
+    result.append(textElement("p", "No therapy excerpts were saved with this revision."));
+    return;
+  }
+  const passages = document.createElement("ol");
+  for (const passage of review.passages) {
+    passages.append(textElement("li", `${passage.id}: ${passage.text}`));
+  }
+  result.append(passages);
+}
+
+assessTherapy.addEventListener("click", () => {
+  void perform("Assessing saved therapy evidence…", async () => {
+    currentAssessment = await api(`/cases/${currentCase.case_id}/therapy-assessment`, "POST");
+    renderAssessment();
+    if (currentAssessment.current_case_revision !== currentCase.revision) {
+      setCase(await api(`/cases/${currentCase.case_id}`));
+      renderRun();
+    }
+    return "Therapy assessment complete.";
   });
 });
 

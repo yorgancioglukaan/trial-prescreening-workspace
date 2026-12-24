@@ -20,6 +20,21 @@ Compose starts PostgreSQL, applies the database migrations, and starts the API o
 
 With the local stack running, open [the case workspace](http://127.0.0.1:8000/workspace). Create a fictional case or reopen one from **Saved cases** or by entering its case ID, edit and save the profile, and select **Search saved profile** to look up recruiting studies. Searching requires access to ClinicalTrials.gov. After an edit, the page keeps the previous results visible and marks them out of date. The workspace URL remembers the case and the displayed search so you can reopen them against the same local database.
 
+### Assess therapy evidence in the workspace
+
+Start Ollama on the host and install `qwen3:4b`. Run PostgreSQL in Docker and the API on the host so it can use the local Ollama server. If the full Compose stack is running, stop it with `docker compose down` first. The local database volume retains your cases.
+
+```sh
+docker compose -f compose.yaml -f compose.therapy.yaml up -d --wait db
+export DATABASE_URL=postgresql+psycopg://prescreening:local-dev-only@127.0.0.1:5433/prescreening
+uv run --locked alembic upgrade head
+uv run --locked uvicorn trial_prescreening.api:app --host 127.0.0.1 --port 8002 --no-access-log
+```
+
+Open [the workspace on port 8002](http://127.0.0.1:8002/workspace). Create or reopen a fictional case and save your therapy excerpts. For example, save `The infusion log confirms prior IV carboplatin administration.` as an excerpt. Open **Therapy assessment** and click **Assess saved evidence**. The result describes the experimental prior-platinum criterion for that case revision. An edit marks the result out of date. Results in this tab last until the page reloads or you open another case.
+
+Stop the host API with Ctrl+C. Run `docker compose -f compose.yaml -f compose.therapy.yaml down` to stop PostgreSQL while retaining the volume.
+
 ## Try a search in your browser
 
 1. Open [the interactive API docs](http://127.0.0.1:8000/docs).

@@ -54,11 +54,22 @@ class TherapyReview(BaseModel):
 def review_synthetic_therapy_case(
     case_id: str, model: AssessmentModel
 ) -> TherapyReview:
-    passages = list(SYNTHETIC_THERAPY_CASES[case_id])
+    return review_therapy_passages(
+        case_id, list(SYNTHETIC_THERAPY_CASES[case_id]), model
+    )
+
+
+def review_therapy_passages(
+    case_id: str, passages: list[TherapyPassage], model: AssessmentModel
+) -> TherapyReview:
     evidence = TherapyAssessmentInput(
         criterion=_CRITERION, profile_excerpts=[passage.text for passage in passages]
     )
-    extraction = extract_prior_therapy_evidence(evidence, model)
+    extraction = (
+        extract_prior_therapy_evidence(evidence, model)
+        if passages
+        else TherapyEvidenceExtraction(support_quote=None, denial_quote=None)
+    )
     initial = derive_prior_therapy_assessment(evidence, extraction)
     verified = initial
     denial_verified = None

@@ -45,10 +45,12 @@ from trial_prescreening.synthetic_cases import (
     revise_synthetic_case,
 )
 from trial_prescreening.therapy_assessment import AssessmentResponseError
+from trial_prescreening.therapy_retrieval import TherapyPassage
 from trial_prescreening.therapy_review import (
     SYNTHETIC_THERAPY_CASES,
     TherapyReview,
     review_synthetic_therapy_case,
+    review_therapy_passages,
 )
 
 logger = getLogger("uvicorn.error.requests")
@@ -215,12 +217,28 @@ class SyntheticCaseRequest(BaseModel):
 
     condition: ConditionTerm
     age: Annotated[int, Field(strict=True, ge=18, le=2_147_483_647)] | None = None
+    therapy_excerpts: Annotated[
+        tuple[
+            Annotated[
+                str,
+                StringConstraints(strip_whitespace=True, min_length=1, max_length=1500),
+            ],
+            ...,
+        ],
+        Field(max_length=8),
+    ] = ()
 
 
 class SyntheticCaseEdit(SyntheticCaseRequest):
     """Replace the fictional profile based on a specific saved revision."""
 
     expected_revision: Annotated[int, Field(strict=True, ge=1)]
+
+
+class CaseTherapyAssessment(TherapyReview):
+    case_revision: int
+    current_case_revision: int
+    out_of_date: bool
 
 
 @app.get("/health")
@@ -243,7 +261,9 @@ def create_case(
         raise HTTPException(503, "Case storage is not configured")
     try:
         case = create_synthetic_case(
-            engine, FictionalProfile(condition=profile.condition, age=profile.age)
+            engine,
+            FictionalProfile(condition=profile.condition, age=profile.age),
+            therapy_excerpts=profile.therapy_excerpts,
         )
     except SQLAlchemyError as error:
         raise HTTPException(503, "Case storage is unavailable") from error
@@ -310,6 +330,9 @@ def edit_case(
             case_id,
             FictionalProfile(condition=profile.condition, age=profile.age),
             expected_revision=profile.expected_revision,
+            therapy_excerpts=profile.therapy_excerpts
+            if "therapy_excerpts" in profile.model_fields_set
+            else None,
         )
     except StaleCaseRevision as error:
         raise HTTPException(409, str(error)) from error
@@ -318,6 +341,40 @@ def edit_case(
     if case is None:
         raise HTTPException(404, "Synthetic case not found")
     return case
+
+
+@app.post(
+    "/cases/{case_id}/therapy-assessment",
+    response_model=CaseTherapyAssessment,
+    responses={status: {"model": ErrorResponse} for status in (404, 422, 502, 503)},
+)
+def assess_case_therapy(
+    case_id: UUID, request: Request
+) -> CaseTherapyAssessment | JSONResponse:
+    """Assess saved fictional passages against the experimental prior-therapy criterion."""
+    case = _load_synthetic_case(case_id, request)
+    passages = [
+        TherapyPassage(id=f"passage-{index}", text=text)
+        for index, text in enumerate(case.therapy_excerpts, start=1)
+    ]
+    try:
+        review = review_therapy_passages(
+            str(case_id), passages, OllamaAssessmentModel()
+        )
+    except (AssessmentResponseError, ModelRequestError):
+        return _error_response(
+            request,
+            502,
+            "therapy_review_unavailable",
+            "Could not review therapy evidence",
+        )
+    current = _load_synthetic_case(case_id, request) if passages else case
+    return CaseTherapyAssessment(
+        **review.model_dump(),
+        case_revision=case.revision,
+        current_case_revision=current.revision,
+        out_of_date=current.revision != case.revision,
+    )
 
 
 @app.get("/demo/therapy/cases")

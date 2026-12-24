@@ -39,6 +39,36 @@ class StudyRecord:
     retrieved_at: datetime | None = None
 
 
+@dataclass(frozen=True)
+class StudyEligibility:
+    study_id: str
+    source_url: str
+    retrieved_at: datetime
+    last_update_posted: str | None
+    eligibility_text: str | None
+
+
+def fetch_study_eligibility(study_id: str) -> StudyEligibility:
+    """Fetch the published eligibility text for a canonical study ID."""
+    if not _STUDY_ID.fullmatch(study_id):
+        raise StudyParseError("Study ID must match NCT followed by eight digits")
+    payload = _json_object(fetch_json(f"{API}/studies/{study_id}"), "Study response")
+    record = parse_study_record(payload, requested_id=study_id)
+    if record.canonical_id != study_id:
+        raise StudyParseError("The saved study ID is no longer canonical")
+    protocol = _json_object(payload.get("protocolSection"), "protocolSection")
+    eligibility = _json_object(
+        protocol.get("eligibilityModule", {}), "eligibilityModule"
+    )
+    return StudyEligibility(
+        study_id=study_id,
+        source_url=record.source_url,
+        retrieved_at=datetime.now(UTC),
+        last_update_posted=record.last_update_posted,
+        eligibility_text=_optional_text(eligibility, "eligibilityCriteria"),
+    )
+
+
 def _json_object(value: object, field: str) -> dict[str, object]:
     if not isinstance(value, dict):
         raise StudyParseError(f"{field} must be a JSON object")

@@ -26,8 +26,10 @@ from starlette.responses import Response
 from trial_prescreening.age_assessment import AgeAssessment
 from trial_prescreening.clinicaltrials import (
     DEFAULT_RESULT_LIMIT,
+    StudyEligibility,
     StudyParseError,
     StudyRecord,
+    fetch_study_eligibility,
 )
 from trial_prescreening.model import ModelRequestError
 from trial_prescreening.ollama import OllamaAssessmentModel
@@ -52,6 +54,7 @@ from trial_prescreening.therapy_review import (
     review_synthetic_therapy_case,
     review_therapy_passages,
 )
+from trial_prescreening.trial_therapy_criteria import supported_trial_therapy_excerpts
 
 logger = getLogger("uvicorn.error.requests")
 _HTTP_ERROR_CODES = {
@@ -241,6 +244,29 @@ class CaseTherapyAssessment(TherapyReview):
     out_of_date: bool
 
 
+class TrialTherapyAssessment(CaseTherapyAssessment):
+    run_id: UUID
+    study_id: str
+    source_url: str
+    source_retrieved_at: datetime
+    last_update_posted: str | None
+
+
+class TrialEligibilityResponse(BaseModel):
+    source: StudyEligibility
+    supported_excerpts: list[str]
+
+
+class TrialCriterionSelection(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    excerpt: Annotated[str, StringConstraints(min_length=1, max_length=400)]
+
+
+StudyID = Annotated[str, StringConstraints(pattern=r"^NCT[0-9]{8}$")]
+_SAVED_TRIAL_PATH = "/cases/{case_id}/searches/{run_id}/studies/{study_id}"
+
+
 @app.get("/health")
 async def health() -> dict[str, Literal["ok"]]:
     """Report that the API is running."""
@@ -353,13 +379,22 @@ def assess_case_therapy(
 ) -> CaseTherapyAssessment | JSONResponse:
     """Assess saved fictional passages against the experimental prior-therapy criterion."""
     case = _load_synthetic_case(case_id, request)
+    return _review_case_therapy(case, request)
+
+
+def _review_case_therapy(
+    case: SyntheticCaseRevision, request: Request, *, criterion: str | None = None
+) -> CaseTherapyAssessment | JSONResponse:
     passages = [
         TherapyPassage(id=f"passage-{index}", text=text)
         for index, text in enumerate(case.therapy_excerpts, start=1)
     ]
     try:
         review = review_therapy_passages(
-            str(case_id), passages, OllamaAssessmentModel()
+            str(case.case_id),
+            passages,
+            OllamaAssessmentModel(),
+            **({"criterion": criterion} if criterion is not None else {}),
         )
     except (AssessmentResponseError, ModelRequestError):
         return _error_response(
@@ -368,12 +403,92 @@ def assess_case_therapy(
             "therapy_review_unavailable",
             "Could not review therapy evidence",
         )
-    current = _load_synthetic_case(case_id, request) if passages else case
+    current = _load_synthetic_case(case.case_id, request) if passages else case
     return CaseTherapyAssessment(
         **review.model_dump(),
         case_revision=case.revision,
         current_case_revision=current.revision,
         out_of_date=current.revision != case.revision,
+    )
+
+
+def _saved_trial_eligibility(
+    case_id: UUID, run_id: UUID, study_id: str, request: Request
+) -> tuple[StudyEligibility, int]:
+    run = _load_search_run(run_id, request)
+    if run.case is None or run.case.case_id != case_id:
+        raise HTTPException(404, "Saved search not found for this case")
+    if not any(
+        isinstance(study := candidate.get("study"), dict)
+        and study.get("canonical_id") == study_id
+        for candidate in run.candidates
+    ):
+        raise HTTPException(404, "Study not found in this saved search")
+    try:
+        return fetch_study_eligibility(study_id), run.case.revision
+    except (OSError, StudyParseError, JSONDecodeError, UnicodeError) as error:
+        raise HTTPException(
+            502, "ClinicalTrials.gov eligibility text is unavailable"
+        ) from error
+
+
+@app.get(
+    _SAVED_TRIAL_PATH + "/eligibility",
+    responses={status: {"model": ErrorResponse} for status in (404, 422, 502, 503)},
+)
+def read_trial_eligibility(
+    case_id: UUID, run_id: UUID, study_id: StudyID, request: Request
+) -> TrialEligibilityResponse:
+    """Read the trial's current registry text and identify selectable excerpts."""
+    source, _ = _saved_trial_eligibility(case_id, run_id, study_id, request)
+    return TrialEligibilityResponse(
+        source=source,
+        supported_excerpts=supported_trial_therapy_excerpts(source.eligibility_text),
+    )
+
+
+@app.post(
+    _SAVED_TRIAL_PATH + "/therapy-assessment",
+    response_model=TrialTherapyAssessment,
+    responses={
+        status: {"model": ErrorResponse} for status in (404, 409, 422, 502, 503)
+    },
+)
+def assess_trial_therapy(
+    case_id: UUID,
+    run_id: UUID,
+    study_id: StudyID,
+    selection: TrialCriterionSelection,
+    request: Request,
+) -> TrialTherapyAssessment | JSONResponse:
+    """Assess one supported published criterion against a saved fictional profile."""
+    source, search_revision = _saved_trial_eligibility(
+        case_id, run_id, study_id, request
+    )
+    case = _load_synthetic_case(case_id, request)
+    if case.revision != search_revision:
+        raise HTTPException(
+            409, "The case changed. Search again before assessing this trial."
+        )
+    if selection.excerpt not in supported_trial_therapy_excerpts(
+        source.eligibility_text
+    ):
+        return _error_response(
+            request,
+            422,
+            "unsupported_trial_criterion",
+            "Select a supported verbatim inclusion criterion from the current trial text",
+        )
+    review = _review_case_therapy(case, request, criterion=selection.excerpt)
+    if isinstance(review, JSONResponse):
+        return review
+    return TrialTherapyAssessment(
+        **review.model_dump(),
+        run_id=run_id,
+        study_id=source.study_id,
+        source_url=source.source_url,
+        source_retrieved_at=source.retrieved_at,
+        last_update_posted=source.last_update_posted,
     )
 
 

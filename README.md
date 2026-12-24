@@ -33,6 +33,8 @@ uv run --locked uvicorn trial_prescreening.api:app --host 127.0.0.1 --port 8002 
 
 Open [the workspace on port 8002](http://127.0.0.1:8002/workspace). Create or reopen a fictional case and save your therapy excerpts. For example, save `The infusion log confirms prior IV carboplatin administration.` as an excerpt. Open **Therapy assessment** and click **Assess saved evidence**. The result describes the experimental prior-platinum criterion for that case revision. An edit marks the result out of date. Results in this tab last until the page reloads or you open another case.
 
+To review a published trial criterion, run a search from **Recruiting studies** and click **Inspect eligibility** on a study. The workspace opens **Therapy assessment** with the published eligibility text. If a supported prior-platinum inclusion criterion is available, select it and click **Assess selected criterion**. The result includes the trial link and registry retrieval time. The matcher recognizes a narrow set of standalone inclusion bullets, so many studies will show no selectable criterion. After editing a case, run a new search before assessing a trial.
+
 Stop the host API with Ctrl+C. Run `docker compose -f compose.yaml -f compose.therapy.yaml down` to stop PostgreSQL while retaining the volume.
 
 ## Try a search in your browser

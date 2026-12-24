@@ -69,6 +69,20 @@
         <div id="therapy-panel" role="tabpanel" aria-labelledby="therapy-tab" hidden>
           <p>Experimental check for prior platinum-containing systemic therapy in the saved fictional profile.</p>
           <button id="assess-therapy" type="button" disabled>Assess saved evidence</button>
+          <div id="trial-criterion-picker" hidden>
+            <h2 id="selected-study"></h2>
+            <p><a id="trial-source-link">View the study on ClinicalTrials.gov</a></p>
+            <details>
+              <summary>Published eligibility text</summary>
+              <pre id="trial-eligibility-text" class="eligibility-text"></pre>
+            </details>
+            <p id="trial-criterion-status" class="muted" role="status"></p>
+            <div id="trial-selection-controls" hidden>
+              <label for="trial-excerpt">Published inclusion criterion</label>
+              <select id="trial-excerpt"></select>
+              <button id="assess-trial-therapy" type="button" disabled>Assess selected criterion</button>
+            </div>
+          </div>
           <p id="therapy-stale" class="notice" role="status" hidden></p>
           <div id="therapy-result" hidden></div>
         </div>

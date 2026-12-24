@@ -8,6 +8,8 @@ const condition = byId("condition");
 const age = byId("age");
 const therapyExcerpts = byId("therapy-excerpts");
 const assessTherapy = byId("assess-therapy");
+const assessTrialTherapy = byId("assess-trial-therapy");
+const trialExcerpt = byId("trial-excerpt");
 const search = byId("search");
 const status = byId("status");
 const tabs = [byId("studies-tab"), byId("cases-tab"), byId("therapy-tab")];
@@ -16,6 +18,7 @@ const casePageSize = 10;
 let currentCase = null;
 let currentRun = null;
 let currentAssessment = null;
+let selectedTrial = null;
 let busy = false;
 let caseListRequest = 0;
 let casePage = 0;
@@ -49,6 +52,18 @@ function renderControls() {
   }
   search.disabled = busy || !editing || changed;
   assessTherapy.disabled = busy || !editing || changed;
+  const staleSearch = currentRun && (
+    currentRun.out_of_date || currentRun.case_revision !== currentCase?.revision
+  );
+  assessTrialTherapy.disabled = busy || !editing || changed || staleSearch || !trialExcerpt.value;
+  for (const button of byId("results").querySelectorAll("button")) {
+    button.disabled = busy;
+  }
+  if (selectedTrial) {
+    byId("trial-criterion-status").textContent = staleSearch
+      ? "Search again with the current case revision before assessing this trial."
+      : selectedTrial.supported_excerpts.length ? "" : "No supported prior-therapy criterion found.";
+  }
   byId("save-profile").textContent = editing ? "Save revision" : "Create case";
   byId("save-profile").disabled = busy || (editing && !changed);
   byId("new-case").hidden = !editing;
@@ -77,7 +92,10 @@ function syncUrl() {
 }
 
 function setCase(value) {
-  if (currentCase?.case_id !== value?.case_id) currentAssessment = null;
+  if (currentCase?.case_id !== value?.case_id) {
+    currentAssessment = null;
+    clearTrialSelection();
+  }
   currentCase = value;
   condition.value = value?.profile.condition ?? "";
   age.value = value?.profile.age ?? "";
@@ -183,6 +201,12 @@ function renderRun() {
       const link = textElement("a", title);
       link.href = `https://clinicaltrials.gov/study/${study.canonical_id}`;
       item.append(link);
+      const button = textElement("button", "Inspect eligibility");
+      button.type = "button";
+      button.className = "secondary";
+      button.disabled = busy;
+      button.addEventListener("click", () => inspectTrial(study.canonical_id));
+      item.append(button);
     } else {
       item.append(textElement("span", title));
     }
@@ -196,6 +220,50 @@ function renderRun() {
     results.append(item);
   }
 }
+
+function trialPath(studyId) {
+  return `/cases/${currentCase.case_id}/searches/${currentRun.run_id}/studies/${studyId}`;
+}
+
+function clearTrialSelection() {
+  selectedTrial = null;
+  trialExcerpt.replaceChildren();
+  byId("trial-criterion-picker").hidden = true;
+}
+
+function inspectTrial(studyId) {
+  void perform("Loading published trial eligibility…", async () => {
+    selectedTrial = await api(`${trialPath(studyId)}/eligibility`);
+    if (currentAssessment?.study_id !== studyId) currentAssessment = null;
+    renderAssessment();
+
+    byId("selected-study").textContent = studyId;
+    byId("trial-source-link").href = `https://clinicaltrials.gov/study/${studyId}`;
+    byId("trial-eligibility-text").textContent = selectedTrial.source.eligibility_text ?? "The registry returned no eligibility text.";
+    const prompt = textElement("option", "Select a criterion");
+    prompt.value = "";
+    trialExcerpt.replaceChildren(prompt);
+    for (const excerpt of selectedTrial.supported_excerpts) {
+      const choice = textElement("option", excerpt);
+      choice.value = excerpt;
+      trialExcerpt.append(choice);
+    }
+    byId("trial-selection-controls").hidden = selectedTrial.supported_excerpts.length === 0;
+    byId("trial-criterion-picker").hidden = false;
+    selectTab(byId("therapy-tab"), true);
+    return "Published eligibility text loaded.";
+  });
+}
+
+trialExcerpt.addEventListener("change", renderControls);
+assessTrialTherapy.addEventListener("click", () => {
+  void perform("Assessing the selected trial criterion…", async () => {
+    const pathway = trialPath(selectedTrial.source.study_id);
+    const review = await api(`${pathway}/therapy-assessment`, "POST", {excerpt: trialExcerpt.value});
+    await showAssessment(review);
+    return "Trial criterion assessment complete.";
+  });
+});
 
 async function perform(message, operation) {
   if (busy) return;
@@ -257,6 +325,11 @@ function renderAssessment() {
     textElement("p", `Assessed revision ${review.case_revision}`),
     textElement("p", review.criterion),
   );
+  if (review.study_id) {
+    const source = textElement("a", `Published criterion from ${review.study_id}`);
+    source.href = `https://clinicaltrials.gov/study/${review.study_id}`;
+    result.append(source, textElement("p", `Registry text retrieved ${new Date(review.source_retrieved_at).toLocaleString()}`));
+  }
   if (review.review_required) {
     const notice = textElement("p", "Review required. Rejecting a denial would change the original conflict to supported.");
     notice.className = "notice";
@@ -287,15 +360,19 @@ function renderAssessment() {
 
 assessTherapy.addEventListener("click", () => {
   void perform("Assessing saved therapy evidence…", async () => {
-    currentAssessment = await api(`/cases/${currentCase.case_id}/therapy-assessment`, "POST");
-    renderAssessment();
-    if (currentAssessment.current_case_revision !== currentCase.revision) {
-      setCase(await api(`/cases/${currentCase.case_id}`));
-      renderRun();
-    }
+    await showAssessment(await api(`/cases/${currentCase.case_id}/therapy-assessment`, "POST"));
     return "Therapy assessment complete.";
   });
 });
+
+async function showAssessment(review) {
+  currentAssessment = review;
+  renderAssessment();
+  if (review.current_case_revision !== currentCase.revision) {
+    setCase(await api(`/cases/${currentCase.case_id}`));
+    renderRun();
+  }
+}
 
 openForm.addEventListener("submit", (event) => {
   event.preventDefault();
@@ -326,6 +403,11 @@ byId("new-case").addEventListener("click", () => {
 search.addEventListener("click", () => {
   void perform("Searching ClinicalTrials.gov…", async () => {
     currentRun = await api(`/cases/${currentCase.case_id}/search`, "POST", {limit: 10});
+    clearTrialSelection();
+    if (currentAssessment?.study_id) {
+      currentAssessment = null;
+      renderAssessment();
+    }
     renderRun();
     syncUrl();
     if (currentRun.current_case_revision !== currentCase.revision) {

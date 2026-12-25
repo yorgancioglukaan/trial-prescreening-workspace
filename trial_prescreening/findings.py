@@ -17,3 +17,4 @@ class FindingCode(StrEnum):
     ABOVE_MAXIMUM_AGE = "above_maximum_age"
     MISSING_PRIOR_THERAPY_DETAILS = "missing_prior_therapy_details"
     CONFLICTING_PROFILE_EVIDENCE = "conflicting_profile_evidence"
+    UNRESOLVED_THERAPY_WINDOW = "unresolved_therapy_window"

@@ -17,14 +17,21 @@ from trial_prescreening.structured_therapy_assessment import assess_structured_t
 from trial_prescreening.synthetic_cases import SyntheticCaseRevision
 from trial_prescreening.trial_therapy_extraction import propose_trial_therapy_criterion
 
+TherapyReviewStatus = Literal[
+    "awaiting_review", "no_criterion", "unresolved", "rejected", "assessed"
+]
+
 
 class TherapyReviewState(TypedDict, total=False):
-    status: Literal[
-        "awaiting_review", "no_criterion", "unresolved", "rejected", "assessed"
-    ]
+    status: TherapyReviewStatus
     proposal: dict[str, Any]
     evidence: dict[str, Any]
     assessment: dict[str, Any]
+
+
+TherapyReviewGraph = CompiledStateGraph[
+    TherapyReviewState, None, TherapyReviewState, TherapyReviewState
+]
 
 
 def build_structured_therapy_workflow(
@@ -33,9 +40,7 @@ def build_structured_therapy_workflow(
     model: AssessmentModel,
     *,
     anchor_dates: Mapping[str, date] | None = None,
-) -> CompiledStateGraph[
-    TherapyReviewState, None, TherapyReviewState, TherapyReviewState
-]:
+) -> TherapyReviewGraph:
     """Bind one study snapshot and case revision to an in-memory review graph."""
     dates = dict(anchor_dates or {})
 

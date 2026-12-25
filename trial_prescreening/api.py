@@ -3,11 +3,13 @@
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from json import JSONDecodeError
 from logging import getLogger
 from os import getenv
 from pathlib import Path
+from threading import Lock
+from time import monotonic
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
@@ -16,7 +18,9 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from langchain_core.runnables import RunnableConfig
+from langgraph.types import Command
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StringConstraints
 from sqlalchemy import create_engine
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -38,6 +42,13 @@ from trial_prescreening.prescreening import (
     prescreen_recruiting_studies,
 )
 from trial_prescreening.search_runs import SearchRun, get_search_run, save_search_run
+from trial_prescreening.structured_therapy import CaseTherapyEvidence
+from trial_prescreening.structured_therapy_assessment import StructuredTherapyAssessment
+from trial_prescreening.structured_therapy_workflow import (
+    TherapyReviewGraph,
+    TherapyReviewStatus,
+    build_structured_therapy_workflow,
+)
 from trial_prescreening.synthetic_cases import (
     StaleCaseRevision,
     SyntheticCaseRevision,
@@ -55,6 +66,7 @@ from trial_prescreening.therapy_review import (
     review_therapy_passages,
 )
 from trial_prescreening.trial_therapy_criteria import supported_trial_therapy_excerpts
+from trial_prescreening.trial_therapy_extraction import TrialTherapyProposal
 
 logger = getLogger("uvicorn.error.requests")
 _HTTP_ERROR_CODES = {
@@ -90,6 +102,8 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
     except SQLAlchemyError:
         raise RuntimeError("Invalid search storage configuration") from None
     application.state.search_engine = engine
+    application.state.therapy_reviews = {}
+    application.state.therapy_review_lock = Lock()
     try:
         yield
     finally:
@@ -261,6 +275,42 @@ class TrialCriterionSelection(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     excerpt: Annotated[str, StringConstraints(min_length=1, max_length=400)]
+
+
+class StructuredTherapyProposalRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    anchor_dates: dict[
+        Literal["screening", "enrollment", "randomization", "treatment_start"], date
+    ] = Field(default_factory=dict)
+
+
+class StructuredTherapyDecision(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    accepted: StrictBool
+
+
+class StructuredTherapyReviewResponse(BaseModel):
+    status: TherapyReviewStatus
+    proposal: TrialTherapyProposal
+    review_id: UUID | None = None
+    case_revision: int
+    current_case_revision: int
+    evidence: CaseTherapyEvidence | None = None
+    assessment: StructuredTherapyAssessment | None = None
+
+
+@dataclass(frozen=True)
+class _PendingTherapyReview:
+    scope: tuple[UUID, UUID, str]
+    case_revision: int
+    expires_at: float
+    graph: TherapyReviewGraph
+
+
+_THERAPY_REVIEW_TTL = 15 * 60
+_MAX_PENDING_THERAPY_REVIEWS = 32
 
 
 StudyID = Annotated[str, StringConstraints(pattern=r"^NCT[0-9]{8}$")]
@@ -489,6 +539,133 @@ def assess_trial_therapy(
         source_url=source.source_url,
         source_retrieved_at=source.retrieved_at,
         last_update_posted=source.last_update_posted,
+    )
+
+
+@app.post(
+    _SAVED_TRIAL_PATH + "/structured-therapy-reviews",
+    response_model=StructuredTherapyReviewResponse,
+    responses={
+        status: {"model": ErrorResponse} for status in (404, 409, 422, 502, 503)
+    },
+)
+def propose_structured_therapy_review(
+    case_id: UUID,
+    run_id: UUID,
+    study_id: StudyID,
+    request: Request,
+    options: StructuredTherapyProposalRequest | None = None,
+) -> StructuredTherapyReviewResponse | JSONResponse:
+    """Propose a single trial rule for review against the saved case revision."""
+    study, search_revision = _saved_trial_eligibility(
+        case_id, run_id, study_id, request
+    )
+    case = _load_synthetic_case(case_id, request)
+    if case.revision != search_revision:
+        raise HTTPException(
+            409, "The case changed. Search again before reviewing this trial."
+        )
+
+    review_id = uuid4()
+    anchor_dates: dict[str, date] = {}
+    if options is not None:
+        anchor_dates.update(options.anchor_dates.items())
+    graph = build_structured_therapy_workflow(
+        study,
+        case,
+        OllamaAssessmentModel(),
+        anchor_dates=anchor_dates,
+    )
+    config: RunnableConfig = {"configurable": {"thread_id": str(review_id)}}
+    try:
+        result = graph.invoke({}, config)
+    except (AssessmentResponseError, ModelRequestError):
+        return _structured_review_unavailable(request)
+
+    current = _load_synthetic_case(case_id, request)
+    if current.revision != case.revision:
+        raise HTTPException(
+            409, "The case changed. Search again before reviewing this trial."
+        )
+
+    pending_id = None
+    if result["status"] == "awaiting_review":
+        pending: dict[UUID, _PendingTherapyReview] = request.app.state.therapy_reviews
+        with request.app.state.therapy_review_lock:
+            now = monotonic()
+            for key in [
+                key for key, review in pending.items() if review.expires_at <= now
+            ]:
+                del pending[key]
+            if len(pending) >= _MAX_PENDING_THERAPY_REVIEWS:
+                del pending[next(iter(pending))]
+            pending[review_id] = _PendingTherapyReview(
+                (case_id, run_id, study_id),
+                case.revision,
+                now + _THERAPY_REVIEW_TTL,
+                graph,
+            )
+        pending_id = review_id
+
+    return StructuredTherapyReviewResponse.model_validate(
+        {
+            **result,
+            "review_id": pending_id,
+            "case_revision": case.revision,
+            "current_case_revision": current.revision,
+        }
+    )
+
+
+@app.post(
+    _SAVED_TRIAL_PATH + "/structured-therapy-reviews/{review_id}/decision",
+    response_model=StructuredTherapyReviewResponse,
+    responses={
+        status: {"model": ErrorResponse} for status in (404, 409, 422, 502, 503)
+    },
+)
+def decide_structured_therapy_review(
+    case_id: UUID,
+    run_id: UUID,
+    study_id: StudyID,
+    review_id: UUID,
+    decision: StructuredTherapyDecision,
+    request: Request,
+) -> StructuredTherapyReviewResponse | JSONResponse:
+    """Consume a pending review and assess the saved revision if approved."""
+    pending: dict[UUID, _PendingTherapyReview] = request.app.state.therapy_reviews
+    with request.app.state.therapy_review_lock:
+        review = pending.get(review_id)
+        if review is None or review.scope != (case_id, run_id, study_id):
+            raise HTTPException(404, "Pending therapy review not found")
+        del pending[review_id]
+        if review.expires_at <= monotonic():
+            raise HTTPException(404, "Pending therapy review expired")
+
+    case = _load_synthetic_case(case_id, request)
+    if case.revision != review.case_revision:
+        raise HTTPException(
+            409, "The case changed. Search again before reviewing this trial."
+        )
+    config: RunnableConfig = {"configurable": {"thread_id": str(review_id)}}
+    try:
+        result = review.graph.invoke(Command(resume=decision.accepted), config)
+    except (AssessmentResponseError, ModelRequestError):
+        return _structured_review_unavailable(request)
+    current = _load_synthetic_case(case_id, request)
+
+    return StructuredTherapyReviewResponse.model_validate(
+        {
+            **result,
+            "case_revision": review.case_revision,
+            "current_case_revision": current.revision,
+        }
+    )
+
+
+def _structured_review_unavailable(request: Request) -> JSONResponse:
+    return _error_response(
+        request, 502, "therapy_review_unavailable", "Could not review therapy evidence"
     )
 
 

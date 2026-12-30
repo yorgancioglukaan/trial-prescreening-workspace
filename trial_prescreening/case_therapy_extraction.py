@@ -5,7 +5,10 @@ import json
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from trial_prescreening.model import AssessmentModel
-from trial_prescreening.structured_therapy import CaseTherapyEvidence, TreatmentEvidence
+from trial_prescreening.structured_therapy import (
+    CaseTherapyEvidence,
+    TreatmentEvidence,
+)
 from trial_prescreening.synthetic_cases import SyntheticCaseRevision
 from trial_prescreening.therapy_assessment import (
     AssessmentCitationError,
@@ -26,7 +29,21 @@ specific settings and bounded periods. If a scope is unstated, use
 unspecified. If a stated restriction cannot be represented faithfully,
 omit that item. Cite the passage ID and a complete verbatim quote that
 includes the relevant qualifications. Return an empty evidence list when
-there are no representable statements. Return JSON matching the supplied schema.
+there are no representable statements. Return JSON only, with an evidence array.
+For target.kind use agent for a specific drug name, and class for a treatment
+category such as hormonal therapy or radiation therapy. For delivery use
+systemic, local, or null.
+For a bounded denial, give time_scope as an object with start and end in
+YYYY-MM-DD format. For a specific setting include its name as setting.
+
+Example passage p1: "Received paclitaxel in June 2021."
+{"evidence":[{"kind":"event","target":{"kind":"agent","name":"paclitaxel","delivery":null},"source":{"passage_id":"p1","quote":"Received paclitaxel in June 2021."},"occurred_on":{"year":2021,"month":6,"day":null}}]}
+
+Example passage p2: "No paclitaxel at Clinic A in 2024."
+{"evidence":[{"kind":"denial","target":{"kind":"agent","name":"paclitaxel","delivery":null},"source":{"passage_id":"p2","quote":"No paclitaxel at Clinic A in 2024."},"time_scope":{"start":"2024-01-01","end":"2024-12-31"},"setting_scope":"specific","setting":"Clinic A"}]}
+
+Every item must explicitly include its own kind (event or denial), separate
+from target.kind (agent or class).
 """.strip()
 
 
@@ -49,12 +66,24 @@ def extract_case_therapy_evidence(
             case_id=case.case_id, case_revision=case.revision, evidence=()
         )
 
+    schema = _ExtractionResponse.model_json_schema()
+    # Python constructors default the tag, but JSON validation needs it to
+    # select the event or denial variant.
+    for variant in ("TreatmentEvent", "TreatmentDenial"):
+        schema["$defs"][variant]["required"].append("kind")
+
     raw = model.complete(
         json.dumps(
-            {"passages": [{"id": id_, "text": text} for id_, text in passages.items()]}
+            {
+                "task": "Extract evidence items from these passages. A statement that "
+                "the person received a drug or treatment category is an event.",
+                "passages": [
+                    {"id": id_, "text": text} for id_, text in passages.items()
+                ],
+            }
         ),
         system=_SYSTEM_PROMPT,
-        response_schema=_ExtractionResponse.model_json_schema(),
+        response_schema=schema,
     )
     try:
         response = _ExtractionResponse.model_validate_json(raw)

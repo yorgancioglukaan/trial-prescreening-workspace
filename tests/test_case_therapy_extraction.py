@@ -1,6 +1,7 @@
 import json
 from dataclasses import replace
 from datetime import UTC, date, datetime
+from unittest.mock import Mock
 from uuid import UUID
 
 import pytest
@@ -113,3 +114,13 @@ def test_empty_revision_needs_no_model_response() -> None:
     result = extract_case_therapy_evidence(case, MockAssessmentModel("invalid JSON"))
     assert result.evidence == ()
     assert result.case_revision == case.revision
+
+
+def test_generation_schema_requires_the_evidence_variant_tag() -> None:
+    model = Mock(spec=MockAssessmentModel)
+    model.complete.return_value = '{"evidence": []}'
+    extract_case_therapy_evidence(_CASE, model)
+
+    definitions = model.complete.call_args.kwargs["response_schema"]["$defs"]
+    assert "kind" in definitions["TreatmentEvent"]["required"]
+    assert "kind" in definitions["TreatmentDenial"]["required"]

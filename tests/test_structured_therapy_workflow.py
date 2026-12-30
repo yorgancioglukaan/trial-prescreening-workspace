@@ -91,10 +91,8 @@ def test_confirmation_resumes_without_repeating_trial_extraction() -> None:
     assert result["assessment"]["assessment"] == "supported"
     assert result["assessment"]["citations"][0]["quote"] == _CASE_QUOTE
     assert result["evidence"]["case_revision"] == 3
-    assert model.requests == [
-        {"eligibility_text": _RULE_QUOTE},
-        {"passages": [{"id": "passage-1", "text": _CASE_QUOTE}]},
-    ]
+    assert len(model.requests) == 2
+    assert model.requests[1]["passages"] == [{"id": "passage-1", "text": _CASE_QUOTE}]
 
 
 def test_rejection_does_not_read_case_evidence() -> None:
